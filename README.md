@@ -99,10 +99,14 @@ The same floor with no grid marking. The cone guys keep the older movement optio
 
 The cone guys can wear either their default **Cel** look or the **Rich gradient** glass from the healthier repo's Glowing spheres study (Light studio · "Rich gradient"). It is a straight material swap: the same meshes, motion, stencil outlines, trails and labels, so switching back to Cel is exact.
 
-- **Playground:** *Character look* in the sidebar, plus a *Rich gradient* folder (healthier's lamp and gradient dials, a palette per guy, ink outline and eyes toggles, and *eye-level gradient*, which paints the gradient as healthier's level camera sees it even from the iso view). `?theme=gradient` opens straight into it, and the choice is remembered.
+- **Playground:** *Cone guy look* in the sidebar, plus a *Rich gradient* folder (healthier's lamp and gradient dials, a palette per guy, ink outline and eyes toggles, and *eye-level gradient*, which paints the gradient as healthier's level camera sees it even from the iso view). `?theme=gradient` opens straight into it, and the choice is remembered.
 - **Scene composer:** *Look → Characters* on every composition (saved with it). `composer.html?theme=gradient` opens the current composition in that look.
 - **Palettes:** green → Green, red circle → Pink, orange star → Orange, blue square → Blue, mint triangle → Cashmere beige (healthier's "Patient"). Trails and tags switch to each palette's chip colour, with white tag type as in healthier.
 - **No calibration:** [`playground/vendor/healthier-rich-gradient.js`](playground/vendor/healthier-rich-gradient.js) is healthier's shader and palettes bundled unchanged (rebuild with `tools/build-rich-gradient.sh /path/to/healthier`). [`playground/rich-gradient-theme.js`](playground/rich-gradient-theme.js) only maps each guy into the unit-sphere space the shader expects and applies healthier's tone mapping (Neutral, exposure 1.04) inside these materials, so nothing else in the scene shifts. Sphere-to-sphere reflections are off (healthier traces five neighbours; the crowd here is bigger).
+
+### Gradient orbs (a second cast)
+
+*Cast → Gradient orbs (healthier)* swaps the cone guys for healthier's Spheros: a body sphere and a head sphere in healthier's proportions (`app/sandbox/sphero-model.ts`: head diameter 0.555 of the body's, gap 0.2 head diameters), both in the Rich gradient glass. The body's gradient rolls with the ball as it travels; the head stays upright, as in healthier. Orbs use the same routes, trails, stamps and tags, in healthier's palettes. In the composer it is *Look → Cast*; `?cast=orbs` opens either page with them.
 
 ### The cast
 

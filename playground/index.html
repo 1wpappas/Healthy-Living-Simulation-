@@ -153,6 +153,8 @@ const S = {
   moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28,
 };
 // Character look: 'cel' (default toon + ink) or 'gradient' (healthier's rich gradient glass). ?theme=gradient|cel wins over the saved choice.
+// Cast: 'cone' (cone guys) or 'orbs' (healthier's gradient Spheros). ?cast=orbs|cone wins over the saved choice.
+S.cast = (() => { const q = new URLSearchParams(location.search).get('cast'); if (q === 'orbs' || q === 'cone') return q; try { return localStorage.getItem('lb-cast') === 'orbs' ? 'orbs' : 'cone'; } catch (e) { return 'cone'; } })();
 S.theme = (() => { const q = new URLSearchParams(location.search).get('theme'); if (q === 'gradient' || q === 'cel') return q; try { return localStorage.getItem('lb-theme') === 'gradient' ? 'gradient' : 'cel'; } catch (e) { return 'cel'; } })();
 const S_DEFAULTS = { tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: true, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4, heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8, world: 'flat-grid', phraseRate: 1, phraseHold: 2.4, focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015, moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28 };
 const PRESETS = {
@@ -628,7 +630,7 @@ function gradientChars() {
   return (gradChars = Object.fromEntries(CONE_KEYS.map(key => { const L = GRADIENT_PALETTES[RG.palette[key]];
     return [key, { ...CONE_CHARS[key], gradient: true, head: L.base, eye: L.band3, P: L.chipColor, S: '#ffffff', cP: new THREE.Color(L.chipColor), cS: new THREE.Color(L.base) }]; })));
 }
-const characterPalette = () => P.dark ? DARK_CONE_CHARS : S.theme === 'gradient' ? gradientChars() : CONE_CHARS;
+const characterPalette = () => S.cast === 'orbs' ? gradientChars() : P.dark ? DARK_CONE_CHARS : S.theme === 'gradient' ? gradientChars() : CONE_CHARS;   // orbs always wear the healthier palette
 // Outlines (per guy, via the stencil buffer). Every guy has its own id: its body writes id*2, its head id*2+1.
 //  body ink: an inverted hull pushed out along the normals, drawn wherever it isn't on this guy's own body or head
 //  head ink: the same for the head, drawn wherever it isn't on this guy's own head (so it crosses other guys too)
@@ -721,7 +723,7 @@ class ConeGuy extends Agent {
     this.walk += step.length() / (this.U * 1.4);
     // 4. pose: the cone guy rocks on its bowl, the shadow stays parked on the ground
     this.shadow.position.set(this.pos.x, hillY(this.pos.x, this.pos.z) + 0.006, this.pos.z);
-    this.conePose(dt, now, sp, acc, t, step);
+    this.conePose(dt, now, sp, acc, t, step); this.rollOrb(step);
     // 5. trail: grid-route guys lay lines/dots straight along the planned route; everyone else drags a rope
     if (gridded() || S.coneGrid) this.gridTrail(now);
     else {
@@ -756,12 +758,39 @@ ConeGuy.prototype.buildCone = function () {
   this.path = new PathRibbon(ribbonColor(this.ch));
   this.disposeFace = () => { headGroup.remove(glow); this.path.dispose(); GRID_RESET(this); };
 };
+// ---------- Orbs: healthier's Sphero (glowing-spheres + sphero-model.ts) as a second cast ----------
+// Same proportions as healthier: body sphere radius r, head diameter 1.11r, gap 0.2 head diameters. The body is sized to the
+// cone guy's bowl (r = 0.5u), so orbs stand about as tall as the cone guys and share every route, trail, stamp and tag.
+// Both spheres wear healthier's Rich gradient glass, unchanged; the body's gradient rolls with the ball, the head stays upright.
+const ORB_GEO = new THREE.SphereGeometry(1, 96, 64);
+ConeGuy.prototype.dressOrb = function (M) {
+  const ch = this.ch, u = this.u, id = this.sid, r = 0.5 * u, headR = r * 0.555, gap = 2 * headR * 0.2;
+  const st = (ref) => ({ stencilWrite: true, stencilRef: ref, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+  Object.values(M).forEach(m => m.dispose());
+  const bodyMat = gradientMaterial(ch.key, false, new V3(), new V3(1, 1, 1), st(id * 2));
+  const headMat = gradientMaterial(ch.key, true, new V3(), new V3(1, 1, 1), st(id * 2 + 1));
+  this.orbBody = new THREE.Mesh(ORB_GEO, bodyMat); this.orbBody.scale.setScalar(r); this.orbBody.renderOrder = 5;
+  if (this.orbQ) this.orbBody.quaternion.copy(this.orbQ); this.orbQ = this.orbBody.quaternion;   // a re-dress keeps the ball's roll
+  this.figure.add(this.orbBody);
+  this.headMesh = new THREE.Mesh(ORB_GEO, headMat); this.headMesh.scale.setScalar(headR); this.headMesh.position.y = headR; this.headMesh.renderOrder = 5;
+  this.yaw.add(this.headMesh);
+  this.eyes = []; this.headKind = 'orb'; this.neckY = r + gap;
+  this.oldMats = [bodyMat, headMat];
+};
+ConeGuy.prototype.rollOrb = function (step) {   // the ball rolls without slipping: turn by distance / radius about the axis across the travel
+  if (!this.orbBody || !step) return; const d = Math.hypot(step.x, step.z); if (d < 1e-6) return;
+  const ax = (this._ra || (this._ra = new V3())).set(step.z, 0, -step.x).normalize();
+  const q = (this._rq || (this._rq = new THREE.Quaternion())).setFromAxisAngle(ax, d / (0.5 * this.u));
+  this.orbBody.quaternion.premultiply(q);
+};
 ConeGuy.prototype.dressCone = function () {      // (re)build body + head in the current colour (a line switch swaps colour and head shape together)
   if (!this.sid) this.sid = 1 + (coneIds++ % 126);
   const ch = this.ch, u = this.u, G = coneGeos(u), id = this.sid, M = coneMats(ch, id), W = u * 0.03;
   if (this.oldMats) this.oldMats.forEach(m => m.dispose());
   if (this.eyes) this.eyes.forEach(eye => eye.geometry.dispose());
   this.figure.clear(); this.yaw.clear();
+  this.orbBody = null;
+  if (S.cast === 'orbs') { this.dressOrb(M); return; }
   const bodyInk = inkMat(ch.outline || ch.eye, W, id * 2, THREE.NotEqualStencilFunc, 0xfe);
   const bowl = new THREE.Mesh(G.bowl, M.dark), cone = new THREE.Mesh(G.cone, M.body), band = new THREE.Mesh(G.band, M.band), hull = new THREE.Mesh(G.hullBody, bodyInk); hull.renderOrder = 6;
   [bowl, cone, band].forEach(m => m.renderOrder = 5);   // guys draw after the ribbons (4), so a ribbon can never paint over a guy or its outline
@@ -1290,6 +1319,11 @@ gui.add({ reset() {
   ctrls.forEach(c => c.updateDisplay && c.updateDisplay());
 } }, 'reset').name('Reset to defaults');
 // ---------- Character look: Cel (default) or healthier's Rich gradient glass — a straight material swap ----------
+function setCast(cast) {
+  S.cast = cast === 'orbs' ? 'orbs' : 'cone'; UI.cast = S.cast; castCtl?.updateDisplay();
+  try { !composerSource && !heroMode && localStorage.setItem('lb-cast', S.cast); } catch (e) {}
+  setTheme(S.theme);
+}
 function setTheme(theme) {
   S.theme = theme === 'gradient' ? 'gradient' : 'cel'; UI.theme = S.theme; themeCtl?.updateDisplay();
   try { !composerSource && !heroMode && localStorage.setItem('lb-theme', S.theme); } catch (e) {}
@@ -1297,9 +1331,10 @@ function setTheme(theme) {
   trails = []; stampSpots = [];
   dispatchEvent(new CustomEvent('lb-theme', { detail: S.theme }));
 }
-UI.theme = S.theme;
-let themeCtl = null;
-themeCtl = gui.add(UI, 'theme', { 'Cel (default)': 'cel', 'Rich gradient (healthier)': 'gradient' }).name('Character look').onChange(setTheme);
+UI.theme = S.theme; UI.cast = S.cast;
+let themeCtl = null, castCtl = null;
+castCtl = gui.add(UI, 'cast', { 'Cone guys': 'cone', 'Gradient orbs (healthier)': 'orbs' }).name('Cast').onChange(setCast);
+themeCtl = gui.add(UI, 'theme', { 'Cel (default)': 'cel', 'Rich gradient (healthier)': 'gradient' }).name('Cone guy look').onChange(setTheme);
 const fRG = gui.addFolder('Rich gradient').close();
 const redress = () => agents.forEach(a => a.dressCone());
 fRG.add(RG, 'outline').name('ink outline').onChange(redress);
@@ -1710,6 +1745,7 @@ if (composerSource) {
       return [x * factor, y * factor];
     },
     setTheme(theme) { setTheme(theme); },
+    setCast(cast) { setCast(cast); },
     characterFor(key) { return characterPalette()[key]; },
     gradientDials: RG,
     refreshGradient() { refreshGradientDials(); },
