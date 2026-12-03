@@ -19,7 +19,9 @@ const LINEUP = ['beige', 'green', 'pink', 'orange', 'blue'];
 
 // Dials (healthier's Studio panel names and Light studio defaults). Fog is 0 here: healthier's fog is distance haze
 // for its close perspective camera; the playground's far orthographic camera would turn it into a flat white veil.
-export const GF = { surface: 'Smoked glass', floorReflections: 1.0, floorLight: 0.55, ambientLight: 0.72, fog: 0 };
+// brightness is the one addition: a lift on the bare floor tone (Will found healthier's floor too grey under the iso view);
+// ambient fill uses healthier's top of range for the same reason.
+export const GF = { surface: 'Smoked glass', brightness: 1.2, floorReflections: 1.0, floorLight: 0.55, ambientLight: 1.0, fog: 0 };
 export const GF_DEFAULTS = { ...GF };
 export const FLOOR_SURFACES = ['Smoked glass', 'Mirror glass', 'Satin matte'];
 
@@ -41,6 +43,7 @@ export function createGlassFloor(scene) {
   const u = stage.uniforms;
   u.uPeerSpheres.value = peer.spheres; u.uPeerUpAxes.value = peer.upAxes; u.uPeerRightAxes.value = peer.rightAxes;
   u.uPeerSeeds.value = peer.seeds; u.uPeerBaseColors.value = peer.baseColors; u.uPeerBand1Colors.value = peer.band1Colors;
+  u.uFloorBright = { value: 1 };
   u.uPeerBand2Colors.value = peer.band2Colors; u.uPeerBand3Colors.value = peer.band3Colors; u.uPeerLightColors.value = lightColors;
   const m = stage.openFloor.material;
   let fs = m.fragmentShader;
@@ -50,6 +53,8 @@ export function createGlassFloor(scene) {
   swap('for (int i = 0; i < 5; i++)', `for (int i = 0; i < ${N}; i++)`); swap('hitIsHead = i >= 5;', `hitIsHead = i >= ${N};`);
   // healthier is on three r170, whose shader chunks define sRGBTransferEOTF (used by its sky reflection, off here);
   // the playground's r160 does not, so add the r170 definition
+  swap('vec3 surfaceBase = uFloorColor *', 'vec3 surfaceBase = uFloorBright * uFloorColor *');
+  swap('uniform vec3 uFloorColor;', 'uniform vec3 uFloorColor;\n    uniform float uFloorBright;');
   swap('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nvec4 sRGBTransferEOTF(in vec4 value) { return vec4(mix(pow(value.rgb * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), value.rgb * 0.0773993808, vec3(lessThanEqual(value.rgb, vec3(0.04045)))), value.a); }`);
   // healthier's camera is perspective, so it takes the view ray from the camera position. The playground's world
   // camera is orthographic: every pixel looks along the same direction, so use that (else reflections drift and stretch
@@ -101,7 +106,7 @@ export function syncGlassFloor(scene) {
   u.uBackgroundColor.value.copy(bg);
   u.uSurfaceMode.value = floorSurfaceToIndex(GF.surface); u.uIsShelf.value = 0;
   u.uFogDensity.value = GF.fog; u.uAmbientFill.value = GF.ambientLight; u.uFloorLight.value = GF.floorLight;
-  u.uFloorReflections.value = GF.floorReflections; u.uHasSky.value = 0;
+  u.uFloorReflections.value = GF.floorReflections; u.uFloorBright.value = GF.brightness; u.uHasSky.value = 0;
   u.uPatternMode.value = patternModeToIndex('Rich gradient'); u.uPatternTime.value = patternTime;
   u.uPatternFlow.value = G.breathing ? 1 : 0; u.uFixedTopCap.value = 1;
   u.uGradientEase.value.set(...G.ease);

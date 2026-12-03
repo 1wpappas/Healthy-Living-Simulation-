@@ -1354,6 +1354,7 @@ UI.floor = S.floor;
 const floorCtl = gui.add(UI, 'floor', { 'Glass (healthier)': 'glass', 'Plain': 'plain' }).name('Gradient floor').onChange(setFloor);
 const fGF = gui.addFolder('Glass floor').close();
 fGF.add(GF, 'surface', FLOOR_SURFACES).name('surface');
+fGF.add(GF, 'brightness', 0.8, 1.5, 0.01).name('floor brightness');
 fGF.add(GF, 'floorReflections', 0, 1.5, 0.02).name('reflections');
 fGF.add(GF, 'floorLight', 0, 1.5, 0.02).name('lamp light on floor');
 fGF.add(GF, 'ambientLight', 0, 1, 0.02).name('ambient fill');
