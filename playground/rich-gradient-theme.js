@@ -40,6 +40,13 @@ let renderer = null, envTarget = null, peerState = null, patternTime = 0, lastTi
 const live = new Set();                   // every gradient material handle currently in use
 const bg = new THREE.Color('#ffffff');
 
+// healthier renders with NeutralToneMapping at exposure 1.04. The playground renders untoned, so each healthier
+// material applies the same curve itself (three's NeutralToneMapping, inlined).
+export const NEUTRAL_GLSL = `vec3 rgNeutral(vec3 c) { const float S = 0.8 - 0.04, D = 0.15; c *= ${DEFAULT_LAMP.exposure.toFixed(2)};
+  float x = min(c.r, min(c.g, c.b)); float o = x < 0.08 ? x - 6.25 * x * x : 0.04; c -= o;
+  float p = max(c.r, max(c.g, c.b)); if (p < S) return c; float d = 1.0 - S; float np = 1.0 - d * d / (p + d - S);
+  c *= np / p; float g = 1.0 - 1.0 / (D * (p - np) + 1.0); return mix(c, vec3(np), g); }`;
+export const gradientState = () => ({ patternTime, viewTilt: viewTilt.value, bg });
 export function initRichGradient(r) { renderer = r; }
 function envMap() {
   if (!envTarget) { const pmrem = new THREE.PMREMGenerator(renderer); envTarget = createGlassStudioEnvironment(pmrem); pmrem.dispose(); }
@@ -84,11 +91,7 @@ export function gradientMaterial(key, isHead, center, scale, stencil) {
       .replace('vDipLocalPos = position;', 'vDipLocalPos = uViewTilt * ((position - uDipCenter) * uDipScale);')
       .replace('vDipWorldNormal = normalize(mat3(modelMatrix) * objectNormal);', 'vDipWorldNormal = normalize(uViewTilt * (mat3(modelMatrix) * objectNormal));');
     // healthier renders with NeutralToneMapping at exposure 1.04; apply it here so nothing else in the scene changes
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      vec3 rgNeutral(vec3 c) { const float S = 0.8 - 0.04, D = 0.15; c *= ${DEFAULT_LAMP.exposure.toFixed(2)};
-        float x = min(c.r, min(c.g, c.b)); float o = x < 0.08 ? x - 6.25 * x * x : 0.04; c -= o;
-        float p = max(c.r, max(c.g, c.b)); if (p < S) return c; float d = 1.0 - S; float np = 1.0 - d * d / (p + d - S);
-        c *= np / p; float g = 1.0 - 1.0 / (D * (p - np) + 1.0); return mix(c, vec3(np), g); }`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}`)
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb = rgNeutral(gl_FragColor.rgb);');
   };
   const cacheKey = m.customProgramCacheKey;

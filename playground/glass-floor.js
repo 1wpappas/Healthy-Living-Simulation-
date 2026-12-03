@@ -1,0 +1,111 @@
+// Glass floor for the Rich gradient look: healthier's stage floor (glowing-spheres/floor-surface.ts, "Smoked glass"
+// in the Light studio), bundled unchanged in ./vendor/healthier-rich-gradient.js. It ray-traces every orb and head
+// into the floor (the mirrored gradient), lets each guy's lamp colour bounce onto the floor, and lays a soft contact
+// shadow under it. No extra render passes.
+//
+// Adapter only, the same three things as the sphere materials:
+//   1. healthier's floor has slots for 5 Spheros (5 bodies + 5 heads). The playground has more guys, so the
+//      slot counts in the shader are raised to MAX_GUYS. The maths per slot is unchanged.
+//   2. healthier tone maps the whole frame (Neutral, exposure 1.04); here the floor applies it itself.
+//   3. Reflections use the same eye-level gradient tilt as the guys, so a reflection matches the guy above it.
+//   4. With the orthographic world camera, the view ray is the camera's direction rather than from its position.
+import * as THREE from 'three';
+import { createStageSystem, createPeerReflectionState, floorSurfaceToIndex, patternModeToIndex, LAMP_PALETTES } from './vendor/healthier-rich-gradient.js';
+import { G, NEUTRAL_GLSL, gradientState } from './rich-gradient-theme.js';
+
+export const MAX_GUYS = 24;
+const N = MAX_GUYS, N2 = MAX_GUYS * 2;
+const LINEUP = ['beige', 'green', 'pink', 'orange', 'blue'];
+
+// Dials (healthier's Studio panel names and Light studio defaults). Fog is 0 here: healthier's fog is distance haze
+// for its close perspective camera; the playground's far orthographic camera would turn it into a flat white veil.
+export const GF = { surface: 'Smoked glass', floorReflections: 1.0, floorLight: 0.55, ambientLight: 0.72, fog: 0 };
+export const GF_DEFAULTS = { ...GF };
+export const FLOOR_SURFACES = ['Smoked glass', 'Mirror glass', 'Satin matte'];
+
+const peer = {
+  spheres: Array.from({ length: N2 }, () => new THREE.Vector4(0, -100, 0, 0)),
+  upAxes: Array.from({ length: N2 }, () => new THREE.Vector3(0, 1, 0)),
+  rightAxes: Array.from({ length: N2 }, () => new THREE.Vector3(1, 0, 0)),
+  seeds: Array.from({ length: N2 }, (_, i) => i + 1),
+  baseColors: Array.from({ length: N2 }, () => new THREE.Color('#ffffff')),
+  band1Colors: Array.from({ length: N2 }, () => new THREE.Color('#ffffff')),
+  band2Colors: Array.from({ length: N2 }, () => new THREE.Color('#888888')),
+  band3Colors: Array.from({ length: N2 }, () => new THREE.Color('#222222')),
+};
+const lightColors = Array.from({ length: N }, () => new THREE.Color('#ffffff'));
+
+let stage = null;
+export function createGlassFloor(scene) {
+  stage = createStageSystem(createPeerReflectionState());
+  const u = stage.uniforms;
+  u.uPeerSpheres.value = peer.spheres; u.uPeerUpAxes.value = peer.upAxes; u.uPeerRightAxes.value = peer.rightAxes;
+  u.uPeerSeeds.value = peer.seeds; u.uPeerBaseColors.value = peer.baseColors; u.uPeerBand1Colors.value = peer.band1Colors;
+  u.uPeerBand2Colors.value = peer.band2Colors; u.uPeerBand3Colors.value = peer.band3Colors; u.uPeerLightColors.value = lightColors;
+  const m = stage.openFloor.material;
+  let fs = m.fragmentShader;
+  const swap = (a, b) => { if (!fs.includes(a)) throw new Error('glass floor: healthier shader changed, missing ' + a); fs = fs.split(a).join(b); };
+  swap('#define MAX_PEER_SPHERES 10', `#define MAX_PEER_SPHERES ${N2}`);
+  swap('[10];', `[${N2}];`); swap('uPeerLightColors[5];', `uPeerLightColors[${N}];`);
+  swap('for (int i = 0; i < 5; i++)', `for (int i = 0; i < ${N}; i++)`); swap('hitIsHead = i >= 5;', `hitIsHead = i >= ${N};`);
+  // healthier is on three r170, whose shader chunks define sRGBTransferEOTF (used by its sky reflection, off here);
+  // the playground's r160 does not, so add the r170 definition
+  swap('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nvec4 sRGBTransferEOTF(in vec4 value) { return vec4(mix(pow(value.rgb * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), value.rgb * 0.0773993808, vec3(lessThanEqual(value.rgb, vec3(0.04045)))), value.a); }`);
+  // healthier's camera is perspective, so it takes the view ray from the camera position. The playground's world
+  // camera is orthographic: every pixel looks along the same direction, so use that (else reflections drift and stretch
+  // toward the screen edges).
+  swap('vec3 viewVec = cameraPosition - vWorldPos;', 'vec3 camZ = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);\n      vec3 viewVec = isOrthographic ? camZ * dot(cameraPosition - vWorldPos, camZ) : cameraPosition - vWorldPos;');
+  swap('gl_FragColor = vec4(finalCol, 1.0);', 'gl_FragColor = vec4(rgNeutral(finalCol), 1.0);');
+  m.fragmentShader = fs; m.toneMapped = false; m.needsUpdate = true;
+  const floor = stage.openFloor; floor.position.y = 0.0005; floor.renderOrder = -1; floor.visible = false;
+  scene.add(floor);
+  return floor;
+}
+
+// Each gradient guy tags its body and head meshes with markGlass(); the floor finds every visible tagged mesh each
+// frame, so playground guys, composer actors and stills are all covered without a list to keep in step.
+export function markGlass(mesh, owner, key, part, offset, r) { mesh.userData.glass = { owner, key, part, offset: offset.clone(), r }; }
+const q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), tT = new THREE.Matrix3();
+const upT = new THREE.Vector3(), rightT = new THREE.Vector3(), warm = new THREE.Color(), found = new Map();
+function setSlot(i, mesh, seed) {
+  const g = mesh.userData.glass;
+  p.copy(g.offset); mesh.localToWorld(p); mesh.getWorldQuaternion(q); mesh.getWorldScale(sc);
+  peer.spheres[i].set(p.x, p.y, p.z, g.r * sc.x);
+  peer.upAxes[i].copy(upT).applyQuaternion(q); peer.rightAxes[i].copy(rightT).applyQuaternion(q);
+  const P = LAMP_PALETTES[G.palette[g.key]] || LAMP_PALETTES.green;
+  peer.seeds[i] = seed; peer.baseColors[i].set(P.base); peer.band1Colors[i].set(P.band1); peer.band2Colors[i].set(P.band2); peer.band3Colors[i].set(P.band3);
+  return P;
+}
+
+// Call once per frame, just before rendering.
+export function syncGlassFloor(scene) {
+  if (!stage || !stage.openFloor.visible) return;
+  const { patternTime, viewTilt, bg } = gradientState(), u = stage.uniforms;
+  tT.copy(viewTilt).transpose(); upT.set(0, 1, 0).applyMatrix3(tT); rightT.set(1, 0, 0).applyMatrix3(tT);
+  const wMix = G.bulbWarmth < 0.4 ? ((0.4 - G.bulbWarmth) / 0.4) * 0.34 : ((G.bulbWarmth - 0.4) / 0.6) * 0.42;
+  warm.set(G.bulbWarmth < 0.4 ? '#b8dcff' : '#ff9b38');
+  found.clear();
+  scene.traverseVisible(o => { const g = o.userData.glass; if (!g) return; const e = found.get(g.owner) || {}; e[g.part] = o; found.set(g.owner, e); });
+  const guys = [...found.values()].filter(e => e.body && e.head);
+  for (let i = 0; i < N; i++) {
+    const e = guys[i];
+    if (!e) { peer.spheres[i].set(0, -100, 0, 0); peer.spheres[i + N].set(0, -100, 0, 0); continue; }
+    const slot = Math.max(0, LINEUP.indexOf(G.palette[e.body.userData.glass.key]));
+    const P = setSlot(i, e.body, slot + 1);
+    setSlot(i + N, e.head, slot + 1.37);
+    lightColors[i].set(P.lightColor).lerp(warm, wMix * 0.7);
+  }
+  // healthier's Light studio: a pure white backdrop gets a #f6f7f9 floor; other light colours a 94% floor
+  const white = bg.r > 0.96 && bg.g > 0.96 && bg.b > 0.96;
+  if (white) u.uFloorColor.value.set('#f6f7f9'); else u.uFloorColor.value.copy(bg).multiplyScalar(0.94);
+  u.uBackgroundColor.value.copy(bg);
+  u.uSurfaceMode.value = floorSurfaceToIndex(GF.surface); u.uIsShelf.value = 0;
+  u.uFogDensity.value = GF.fog; u.uAmbientFill.value = GF.ambientLight; u.uFloorLight.value = GF.floorLight;
+  u.uFloorReflections.value = GF.floorReflections; u.uHasSky.value = 0;
+  u.uPatternMode.value = patternModeToIndex('Rich gradient'); u.uPatternTime.value = patternTime;
+  u.uPatternFlow.value = G.breathing ? 1 : 0; u.uFixedTopCap.value = 1;
+  u.uGradientEase.value.set(...G.ease);
+  u.uGradientStops.value.set(G.stop1, G.stop2, G.midpointBlend, G.chromaRichness);
+  u.uGradientStyle.value.set(G.crownGlow, G.gradientShift, G.headLift, G.tiltSpread);
+  u.uGlow.value = G.glow; u.uContrast.value = G.contrast; u.uLayerGradient.value = G.layerGradient; u.uWarmth.value = G.bulbWarmth;
+}

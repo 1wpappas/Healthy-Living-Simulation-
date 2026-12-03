@@ -44,6 +44,7 @@ let current=library.scenes.find(s=>s.id===library.active)||library.scenes[0];
 // ?theme=gradient|cel opens the current composition in that character look (saved with it like any other dial).
 const themeParam=new URLSearchParams(location.search).get('theme');if(themeParam==='gradient'||themeParam==='cel')current.look=themeParam;
 const castParam=new URLSearchParams(location.search).get('cast');if(castParam==='orbs'||castParam==='cone')current.cast=castParam;
+const floorParam=new URLSearchParams(location.search).get('floor');if(floorParam==='glass'||floorParam==='plain')current.floor=floorParam;
 let world,kit,unsubscribe,syncing=false,drag,loadVersion=0;
 createDialRoot({mode:'inline',target:$('dialRoot'),theme:'light'});
 function persist(message='Saved in this browser') {
@@ -69,7 +70,7 @@ function configuration() {
   }
   if(current.motion==='side-scroll')config.motion={speed:[current.walkSpeed??1,.2,2,.05],restart:action('Restart side scroller')};
   if(current.mode==='stage')config.labels={thinkingPhrases:current.thinkingPhrases,phrasesPerTrace:choice(String(current.phraseLines),['1','2','3'])};
-  config.look={cast:choice(current.cast||'cone',[{value:'cone',label:'Cone guys'},{value:'orbs',label:'Gradient orbs (healthier)'}]),characters:choice(current.look||'cel',[{value:'cel',label:'Cel (default)'},{value:'gradient',label:'Rich gradient (healthier)'}])};
+  config.look={cast:choice(current.cast||'cone',[{value:'cone',label:'Cone guys'},{value:'orbs',label:'Gradient orbs (healthier)'}]),characters:choice(current.look||'cel',[{value:'cel',label:'Cel (default)'},{value:'gradient',label:'Rich gradient (healthier)'}]),floor:choice(current.floor||'glass',[{value:'glass',label:'Glass (healthier)'},{value:'plain',label:'Plain'}])};
   config.floor={gridFloor:current.gridFloor};
   config.frame={_collapsed:true,viewScale:[current.scale,10,200,1]};
   return config;
@@ -100,6 +101,7 @@ function applyValues(v) {
   if(v.labels){current.thinkingPhrases=v.labels.thinkingPhrases;current.phraseLines=Number(v.labels.phrasesPerTrace);}
   if(v.look&&v.look.cast!==(current.cast||'cone')){current.cast=v.look.cast;world?.setCast(current.cast);}
   if(v.look&&v.look.characters!==(current.look||'cel')){current.look=v.look.characters;world?.setTheme(current.look);}
+  if(v.look&&v.look.floor!==(current.floor||'glass')){current.floor=v.look.floor;world?.setFloor(current.floor);}
   current.gridFloor=v.floor.gridFloor;
   current.scale=v.frame.viewScale;
   if(changedSpace)world?.clearTrails();

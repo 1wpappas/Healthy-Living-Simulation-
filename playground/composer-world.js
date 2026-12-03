@@ -228,11 +228,12 @@ export async function createWorld({getState,onChange,onSelectionChange=()=>{}}) 
   }
   // Character look (Cel / Rich gradient): a material swap on the same Playground characters.
   function setCast(cast){source.setCast(cast);for(const a of [...fixed,...Object.values(heroActors)]){a.g.ch=source.characterFor(a.g.ch.key);a.g.dressCone();}render();}
+  function setFloor(floor){source.setFloor(floor);render();}
   function setTheme(theme){source.setTheme(theme);for(const a of [...fixed,...Object.values(heroActors)]){a.g.ch=source.characterFor(a.g.ch.key);a.g.dressCone();}render();}
   function stop(){cancelAnimationFrame(raf);}
   function load() {
     stop();selectedGuy=null;dragGuy=null;fixed.forEach(dispose);fixed=[];Object.values(heroActors).forEach(dispose);heroActors={};
-    const s=getState();loadedId=s.id;source.setCast(s.cast||'cone');source.setTheme(s.look||'cel');source.setMode(s.mode,allowed,s.motion==='side-scroll');viewportKey='';resize();
+    const s=getState();loadedId=s.id;source.setCast(s.cast||'cone');source.setTheme(s.look||'cel');source.setFloor(s.floor||'glass');source.setMode(s.mode,allowed,s.motion==='side-scroll');viewportKey='';resize();
     if(s.mode==='hero')for(const key of ['blue','green','orange'])heroActors[key]=attach(key);
     else if(s.mode==='iso') {
       source.resetSimulation();source.constrain();
@@ -265,5 +266,5 @@ export async function createWorld({getState,onChange,onSelectionChange=()=>{}}) 
     if(e.key==='Escape'){selectedGuy=null;onSelectionChange();}
   };
   // Read-only facts for the visible diagnostics: this is the live source renderer.
-  return {load,stop,setTheme,setCast,resize,render,captureState,restartSide,clear,seed,clearTrails,pickHero,actorBounds,deleteSelected,selectedBounds,sourceSettings:source.settings};
+  return {load,stop,setTheme,setCast,setFloor,resize,render,captureState,restartSide,clear,seed,clearTrails,pickHero,actorBounds,deleteSelected,selectedBounds,sourceSettings:source.settings};
 }

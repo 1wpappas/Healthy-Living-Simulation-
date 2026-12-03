@@ -108,6 +108,14 @@ The cone guys can wear either their default **Cel** look or the **Rich gradient*
 
 *Cast → Gradient orbs (healthier)* swaps the cone guys for healthier's Spheros: a body sphere and a head sphere in healthier's proportions (`app/sandbox/sphero-model.ts`: head diameter 0.555 of the body's, gap 0.2 head diameters), both in the Rich gradient glass. The body's gradient rolls with the ball as it travels; the head stays upright, as in healthier. Orbs use the same routes, trails, stamps and tags, in healthier's palettes. In the composer it is *Look → Cast*; `?cast=orbs` opens either page with them.
 
+### Glass floor (under the gradient guys)
+
+Whenever the guys are in the gradient glass (the orbs, or cone guys in Rich gradient), they stand on healthier's glass floor from the Glowing spheres studio (`floor-surface.ts`, *Smoked glass* in the Light studio). Each guy is mirrored in the floor, its lamp colour bounces onto the floor around it, and a soft contact shadow sits under it, all traced in the floor shader with no extra render passes. It replaces the round drop shadows while it is on.
+
+- **Playground:** *Gradient floor* (Glass (healthier) / Plain) in the sidebar, and a *Glass floor* folder with healthier's surface (Smoked glass, Mirror glass, Satin matte), reflections, lamp light on floor and ambient fill dials. `?floor=plain` opens without it.
+- **Scene composer:** *Look → Floor* on every composition.
+- **Adapter only** ([`playground/glass-floor.js`](playground/glass-floor.js)): the shader is bundled unchanged with the gradient. healthier's floor has slots for 5 Spheros, so the slot count is raised to 24 guys; the floor applies healthier's tone mapping itself; reflections use the guys' eye-level gradient; and with the orthographic world camera every pixel uses the camera's direction for its reflection ray. Cone guys are traced as their two glass parts (body and head) as spheres. Fog is 0 by default because healthier's distance haze turns into a flat veil under the far orthographic camera.
+
 ### The cast
 
 #### Cone guys
