@@ -132,6 +132,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { placePhraseLabel } from './composer-label-layout.mjs';
+import { G as RG, G_DEFAULTS as RG_DEFAULTS, GRADIENT_PALETTES, initRichGradient, gradientMaterial, eyeColor, refreshGradientDials, tickRichGradient, setGradientBackground } from './rich-gradient-theme.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -151,6 +152,8 @@ const S = {
   focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015,
   moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28,
 };
+// Character look: 'cel' (default toon + ink) or 'gradient' (healthier's rich gradient glass). ?theme=gradient|cel wins over the saved choice.
+S.theme = (() => { const q = new URLSearchParams(location.search).get('theme'); if (q === 'gradient' || q === 'cel') return q; try { return localStorage.getItem('lb-theme') === 'gradient' ? 'gradient' : 'cel'; } catch (e) { return 'cel'; } })();
 const S_DEFAULTS = { tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: true, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4, heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8, world: 'flat-grid', phraseRate: 1, phraseHold: 2.4, focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015, moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28 };
 const PRESETS = {
   sketch: { bg: '#ffffff', ground: '#ffffff', street: '#c3c3c3', building: '#e9e8e5', buildingEdge: '#9b9a98', outline: '#a9a9a9', trails: 'lines', points: false, label: 'v0.12' },
@@ -463,7 +466,7 @@ function showPhrase(agent, now) {
     dropPhrase(phrases[i < 0 ? 0 : i]);
   }
   const ch = agent.ch, text = pick(PHRASES).replace('{n}', 2 + ((Math.random() * 13) | 0));
-  const flip = Math.random() < 0.5, bg = flip ? ch.P : ch.S, fg = flip ? ch.S : ch.P;
+  const flip = !ch.gradient && Math.random() < 0.5, bg = flip ? ch.S : ch.P, fg = flip ? ch.P : ch.S;   // gradient look: always healthier's solid chip with white type
   const els = phraseLayers.map(layer => { const el = document.createElement('div'); el.className = 'phrase'; el.textContent = text;
     el.style.background = bg; el.style.color = fg; layer.appendChild(el); return el; });
   const ph = { agent, els, born: now, spot: pick(SPOTS) }; phrases.push(ph); return ph;
@@ -617,7 +620,15 @@ const DARK_CONE_CHARS = Object.fromEntries(CONE_KEYS.map(key => {
   return [key, { ...CONE_CHARS[key], dark: true, head: fill, eye: accent, outline,
     P: accent, S: fill, cP: new THREE.Color(accent), cS: new THREE.Color(fill) }];
 }));
-const characterPalette = () => P.dark ? DARK_CONE_CHARS : CONE_CHARS;
+// Rich gradient look: trails, ribbons and tags take the matching healthier palette (vivid chip colour, white tag type, as in healthier's thought chips).
+let gradCharsKey = '', gradChars = null;
+function gradientChars() {
+  const k = JSON.stringify(RG.palette); if (k === gradCharsKey) return gradChars;
+  gradCharsKey = k;
+  return (gradChars = Object.fromEntries(CONE_KEYS.map(key => { const L = GRADIENT_PALETTES[RG.palette[key]];
+    return [key, { ...CONE_CHARS[key], gradient: true, head: L.base, eye: L.band3, P: L.chipColor, S: '#ffffff', cP: new THREE.Color(L.chipColor), cS: new THREE.Color(L.base) }]; })));
+}
+const characterPalette = () => P.dark ? DARK_CONE_CHARS : S.theme === 'gradient' ? gradientChars() : CONE_CHARS;
 // Outlines (per guy, via the stencil buffer). Every guy has its own id: its body writes id*2, its head id*2+1.
 //  body ink: an inverted hull pushed out along the normals, drawn wherever it isn't on this guy's own body or head
 //  head ink: the same for the head, drawn wherever it isn't on this guy's own head (so it crosses other guys too)
@@ -758,12 +769,24 @@ ConeGuy.prototype.dressCone = function () {      // (re)build body + head in the
   this.figure.add(bowl, cone, band, hull);
   const kind = ch.shape, c = softHead(kind); this.headKind = kind;
   const bb = c.geo.boundingBox || (c.geo.computeBoundingBox(), c.geo.boundingBox), sz = bb.getSize(new V3()), s = 1.09 * u / Math.max(sz.x, sz.y) * (kind === 'square' ? 0.84 : 1);
+  const grad = S.theme === 'gradient' && !ch.dark;   // the gradient is a light-scene look; the dark preset keeps its own night palette
+  if (grad) {   // rich gradient: same meshes and stencil ids, healthier's glass material painted across the whole body and the head
+    const st = (ref) => ({ stencilWrite: true, stencilRef: ref, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+    const bodyC = new V3(0, 0.062 * u, 0), bodyK = new V3(1 / (0.5 * u), 1 / (0.562 * u), 1 / (0.5 * u));   // bowl bottom (-R) to cone top (.624u) -> unit sphere
+    for (const [k, part, extra] of [['dark', bowl, {}], ['body', cone, { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }]]) {
+      M[k].dispose(); M[k] = gradientMaterial(ch.key, false, bodyC, bodyK, { ...st(id * 2), ...extra }); part.material = M[k];
+    }
+    M.fill.dispose(); M.fill = gradientMaterial(ch.key, true, bb.getCenter(new V3()), new V3(2 / sz.x, 2 / sz.y, 2 / Math.max(1e-3, sz.z)), st(id * 2 + 1));
+    M.eye.color.set(eyeColor(ch.key));
+    hull.visible = RG.outline;
+  }
   const mesh = new THREE.Group(); mesh.scale.setScalar(s); mesh.position.set(-(bb.min.x + bb.max.x) / 2 * s, -bb.min.y * s, -(bb.min.z + bb.max.z) / 2 * s);
-  this.headMesh = new THREE.Mesh(c.geo, M.fill); this.headMesh.renderOrder = 5; mesh.add(this.headMesh);
+  this.headMesh = new THREE.Mesh(c.geo, M.fill); this.headMesh.renderOrder = 5; mesh.add(this.headMesh);   // (M.fill is the gradient glass when that theme is on)
   this.eyes = []; for (const sd of [-1, 1]) { const ex = sd * Y_EYE_X * S.eyeSpread, ey = Y_EYES[kind], e = new THREE.Mesh(c.eyeGeo(ex, ey), M.eye); e.scale.setScalar(S.eyeSize); e.position.set(ex, ey, c.eyeZ(ex, ey)); e.renderOrder = 5; mesh.add(e); this.eyes.push(e); }
   const headInk = inkMat(ch.outline || ch.eye, W / s, id * 2 + 1, THREE.NotEqualStencilFunc), chinInk = inkMat(ch.outline || ch.eye, W / s, id * 2, THREE.EqualStencilFunc, 0xff, false);
   this.hull = new THREE.Mesh(c.geo, headInk); this.hull.renderOrder = 6; mesh.add(this.hull);
   const chin = new THREE.Mesh(c.geo, chinInk); chin.renderOrder = 7; mesh.add(chin);
+  if (grad) { this.hull.visible = chin.visible = RG.outline; this.eyes.forEach(e => e.visible = RG.eyes); }
   this.yaw.add(mesh); this.neckY = 0.62 * u;
   this.oldMats = [...Object.values(M), bodyInk, headInk, chinInk];
 };
@@ -1059,6 +1082,7 @@ function populate() {
 // ---------- View 1: isometric <-> top-down (same orthographic camera, angle eases between) ----------
 const mainCanvas = document.getElementById('mainCanvas'), streetCanvas = document.getElementById('streetCanvas');
 const mainR = new THREE.WebGLRenderer({ canvas: mainCanvas, antialias: true, stencil: true });
+initRichGradient(mainR);   // the gradient glass builds healthier's studio reflection map with this renderer
 mainR.setPixelRatio(Math.min(2, devicePixelRatio));
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
 const camTarget = new V3(0, 0, 0);
@@ -1196,7 +1220,7 @@ function applyPreset(key) {
     colorOverrides[wasDark ? 'dark' : 'light'] = { bg: customBg, grid: customGrid };
     ({ bg: customBg, grid: customGrid } = colorOverrides[nextDark ? 'dark' : 'light']);
   }
-  P = PRESETS[key];
+  P = PRESETS[key]; setGradientBackground(P.bg);
   if (wasDark !== nextDark) {
     UI.clearTrails(); phrases.slice().forEach(dropPhrase);
     for (const a of agents) {
@@ -1265,6 +1289,28 @@ gui.add({ reset() {
   const ctrls = []; const walk = (o) => { (o.controllers || []).forEach(c => ctrls.push(c)); (o.folders || []).forEach(walk); }; walk(gui);
   ctrls.forEach(c => c.updateDisplay && c.updateDisplay());
 } }, 'reset').name('Reset to defaults');
+// ---------- Character look: Cel (default) or healthier's Rich gradient glass — a straight material swap ----------
+function setTheme(theme) {
+  S.theme = theme === 'gradient' ? 'gradient' : 'cel'; UI.theme = S.theme; themeCtl?.updateDisplay();
+  try { !composerSource && !heroMode && localStorage.setItem('lb-theme', S.theme); } catch (e) {}
+  agents.forEach(a => { a.ch = characterPalette()[a.ch.key]; a.dressCone(); if (a.rope) a.rope.c = a.ch.cP; if (a.jr) GRID_RESET(a); });   // routes restart so trails pick up the new colours
+  trails = []; stampSpots = [];
+  dispatchEvent(new CustomEvent('lb-theme', { detail: S.theme }));
+}
+UI.theme = S.theme;
+let themeCtl = null;
+themeCtl = gui.add(UI, 'theme', { 'Cel (default)': 'cel', 'Rich gradient (healthier)': 'gradient' }).name('Character look').onChange(setTheme);
+const fRG = gui.addFolder('Rich gradient').close();
+const redress = () => agents.forEach(a => a.dressCone());
+fRG.add(RG, 'outline').name('ink outline').onChange(redress);
+fRG.add(RG, 'eyes').name('eyes').onChange(redress);
+for (const key of CONE_KEYS) fRG.add(RG.palette, key, Object.fromEntries(Object.entries(GRADIENT_PALETTES).map(([id, p]) => [p.label, id]))).name(key + ' guy palette').onChange(() => setTheme(S.theme));
+[['glow', 0.35, 1.9, 0.02], ['contrast', 0.2, 1.4, 0.02], ['layerGradient', 0, 2, 0.05], ['bulbWarmth', 0, 1, 0.02], ['glassGloss', 0, 1, 0.02],
+ ['stop1', 0, 1, 0.01], ['stop2', 0, 1, 0.01], ['midpointBlend', 0, 1, 0.01], ['chromaRichness', 0, 1.5, 0.02], ['crownGlow', 0, 1, 0.01],
+ ['gradientShift', -0.5, 0.5, 0.01], ['headLift', -0.5, 0.5, 0.01], ['tiltSpread', 0, 1, 0.02]].forEach(([k, a, b, st]) => fRG.add(RG, k, a, b, st).onChange(refreshGradientDials));
+fRG.add(RG, 'breathing').name('slow drift (breathing)');
+fRG.add(RG, 'eyeLevel', 0, 1, 0.05).name('eye-level gradient');
+fRG.add({ reset() { const d = structuredClone(RG_DEFAULTS); Object.assign(RG.palette, d.palette); delete d.palette; Object.assign(RG, d); fRG.controllersRecursive().forEach(c => c.updateDisplay()); redress(); } }, 'reset').name('reset gradient dials');
 const fM = gui.addFolder('Rhythm');
 fM.add(S, 'tempo', 0.2, 3, 0.05).name('world tempo');
 const fT = gui.addFolder('Trails + phrases');
@@ -1516,7 +1562,7 @@ function frame() {
       const k = 1 - Math.exp(-dt * 4); viewNow.el += (viewGoal.el - viewNow.el) * k; viewNow.az += (viewGoal.az - viewNow.az) * k; viewNow.zoom += (viewGoal.zoom - viewNow.zoom) * k; viewNow.lift += (viewGoal.lift - viewNow.lift) * k;
     }
     placeOrtho();
-    trailMat.resolution.copy(mainSize); trailMat.linewidth = S.trailWidth; mainComposer.render();
+    trailMat.resolution.copy(mainSize); trailMat.linewidth = S.trailWidth; tickRichGradient(ortho); mainComposer.render();
   } else {
     const t = performance.now() / 1000, sway = Math.sin(t * 0.25) * 0.35 * S.camSway;
     const goal = STREET_CAMS[camKey], kc = 1 - Math.exp(-dt * 3);
@@ -1581,7 +1627,7 @@ if (composerSource) {
         const candidates = characters.filter(character => !stageTraces.some(trace => trace.agent === character));
         if (candidates.length) {
           const agent = pick(candidates), trace = { agent, born: simTime, duration: 0, lines: [] };
-          const flip = Math.random() < 0.5, bg = flip ? agent.ch.P : agent.ch.S, fg = flip ? agent.ch.S : agent.ch.P;
+          const flip = !agent.ch.gradient && Math.random() < 0.5, bg = flip ? agent.ch.S : agent.ch.P, fg = flip ? agent.ch.P : agent.ch.S;
           const pool = [...PHRASES];
           for (let i = 0; i < lineCount; i++) {
             const text = pool.splice(Math.floor(Math.random() * pool.length), 1)[0].replace('{n}', 2 + ((Math.random() * 13) | 0));
@@ -1653,7 +1699,7 @@ if (composerSource) {
       updateTrails(simTime);
     },
     render(wrap) {
-      mainComposer.render();
+      tickRichGradient(ortho); mainComposer.render();
       if (composerMode === 'iso') placePhrases(simTime, [[ortho, wrap, (x, y) => S.mainFish ? mainWarp(x, y) : [x, y]], [persp, streetWrap, null]]);
     },
     project(x, y) { return mainFish.enabled ? mainWarp(x, y) : [x, y]; },
@@ -1663,8 +1709,12 @@ if (composerSource) {
       const factor = (1 + k * (x * x * aspect * aspect + y * y)) / (1 + k * (aspect * aspect + 1));
       return [x * factor, y * factor];
     },
+    setTheme(theme) { setTheme(theme); },
+    characterFor(key) { return characterPalette()[key]; },
+    gradientDials: RG,
+    refreshGradient() { refreshGradientDials(); },
     createCharacter(key) {
-      const guy = new ConeGuy(CONE_CHARS[key]);
+      const guy = new ConeGuy(characterPalette()[key]);
       guy.path.dispose();
       guy.body.removeFromParent(); guy.head.removeFromParent();
       guy.shadow.removeFromParent(); guy.glow.removeFromParent();

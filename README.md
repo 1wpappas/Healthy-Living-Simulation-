@@ -95,6 +95,15 @@ One open floor marked with a faint neutral grid. Every cone guy plans a route ac
 #### Flat ground · Plain
 The same floor with no grid marking. The cone guys keep the older movement options: the **grid routes** knob still works (with the hero sim's rounded corners and occasional diagonals), or turn it off and they roam freely, steering around the edges and each other.
 
+### Character look: Cel or Rich gradient
+
+The cone guys can wear either their default **Cel** look or the **Rich gradient** glass from the healthier repo's Glowing spheres study (Light studio · "Rich gradient"). It is a straight material swap: the same meshes, motion, stencil outlines, trails and labels, so switching back to Cel is exact.
+
+- **Playground:** *Character look* in the sidebar, plus a *Rich gradient* folder (healthier's lamp and gradient dials, a palette per guy, ink outline and eyes toggles, and *eye-level gradient*, which paints the gradient as healthier's level camera sees it even from the iso view). `?theme=gradient` opens straight into it, and the choice is remembered.
+- **Scene composer:** *Look → Characters* on every composition (saved with it). `composer.html?theme=gradient` opens the current composition in that look.
+- **Palettes:** green → Green, red circle → Pink, orange star → Orange, blue square → Blue, mint triangle → Cashmere beige (healthier's "Patient"). Trails and tags switch to each palette's chip colour, with white tag type as in healthier.
+- **No calibration:** [`playground/vendor/healthier-rich-gradient.js`](playground/vendor/healthier-rich-gradient.js) is healthier's shader and palettes bundled unchanged (rebuild with `tools/build-rich-gradient.sh /path/to/healthier`). [`playground/rich-gradient-theme.js`](playground/rich-gradient-theme.js) only maps each guy into the unit-sphere space the shader expects and applies healthier's tone mapping (Neutral, exposure 1.04) inside these materials, so nothing else in the scene shifts. Sphere-to-sphere reflections are off (healthier traces five neighbours; the crowd here is bigger).
+
 ### The cast
 
 #### Cone guys
