@@ -145,7 +145,7 @@ const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
 // ---------- Tweakable settings (the "knobs") ----------
 const S = {
-  tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: true, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4,
+  tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: false, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4,
   heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8,
   world: (() => { try { const w = localStorage.getItem('lb-flat-world'); return w === 'flat' || w === 'flat-grid' ? w : 'flat-grid'; } catch (e) { return 'flat-grid'; } })(),
   phraseRate: 1, phraseHold: 2.4,
@@ -156,7 +156,7 @@ const S = {
 // Cast: 'cone' (cone guys) or 'orbs' (healthier's gradient Spheros). ?cast=orbs|cone wins over the saved choice.
 S.cast = (() => { const q = new URLSearchParams(location.search).get('cast'); if (q === 'orbs' || q === 'cone') return q; try { return localStorage.getItem('lb-cast') === 'orbs' ? 'orbs' : 'cone'; } catch (e) { return 'cone'; } })();
 S.theme = (() => { const q = new URLSearchParams(location.search).get('theme'); if (q === 'gradient' || q === 'cel') return q; try { return localStorage.getItem('lb-theme') === 'gradient' ? 'gradient' : 'cel'; } catch (e) { return 'cel'; } })();
-const S_DEFAULTS = { tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: true, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4, heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8, world: 'flat-grid', phraseRate: 1, phraseHold: 2.4, focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015, moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28 };
+const S_DEFAULTS = { tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: false, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4, heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8, world: 'flat-grid', phraseRate: 1, phraseHold: 2.4, focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015, moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28 };
 const PRESETS = {
   sketch: { bg: '#ffffff', ground: '#ffffff', street: '#c3c3c3', building: '#e9e8e5', buildingEdge: '#9b9a98', outline: '#a9a9a9', trails: 'lines', points: false, label: 'v0.12' },
   dark:   { dark: true, bg: '#08090c', ground: '#08090c', street: '#08090c', building: '#08090c', buildingEdge: '#252833', outline: '#353943', trails: 'stamps', points: false, label: 'Hero · Dark explore' },
@@ -277,7 +277,7 @@ let trailPool = [];   // enabled kinds, dealt per AGENT (not per character type)
 const dealTrails = () => { trailPool = enabledTrailKinds(); };
 const TRAIL_WEIGHT = { stampline: 0.25 };   // solid-line stamps are rare — weighted deal, everything else even odds
 const pickTrail = () => { if (!trailPool.length) return 'off'; let tot = 0; for (const k of trailPool) tot += TRAIL_WEIGHT[k] || 1; let r = Math.random() * tot; for (const k of trailPool) { r -= TRAIL_WEIGHT[k] || 1; if (r <= 0) return k; } return trailPool[trailPool.length - 1]; };
-function saveTrailPrefs() { const m = {}; TRAIL_KINDS.forEach(k => m[k] = !!S[TRAIL_FLAG[k]]); try { !composerSource && !heroMode && localStorage.setItem('lb-trails', JSON.stringify(m)); } catch (e) {} }
+function saveTrailPrefs() { const m = {}; TRAIL_KINDS.forEach(k => m[k] = !!S[TRAIL_FLAG[k]]); try { !composerSource && !heroMode && localStorage.setItem('lb-trails-v2', JSON.stringify(m)); } catch (e) {} }
 const effTrailKind = (a) => a.trailKind || 'off';   // per-agent deal — any shape/colour can carry any trail kind
 const ribbonKind = (k) => k === 'ribbon';
 const stampKind = (k) => k === 'dotstamps' || k === 'stampline';
@@ -1264,7 +1264,7 @@ function applyPreset(key) {
   gridMat.uniforms.uColor.value.set(P.outline);
   (() => {   // trail-kind checkboxes persist as a set; migrate the old single-style 'lb-trail' value if present
     let m = null;
-    try { m = JSON.parse(localStorage.getItem('lb-trails')); } catch (e) {}
+    try { m = JSON.parse(localStorage.getItem('lb-trails-v2')); } catch (e) {}
     if (!m || typeof m !== 'object') { try { const old = localStorage.getItem('lb-trail');
       if (['lines', 'dots', 'stamps', 'ribbon', 'ribbonline', 'mixed', 'ribstamp', 'off'].includes(old)) {
         m = {}; if (old === 'mixed') TRAIL_KINDS.forEach(k => m[k] = true); else if (old !== 'off') m[old] = true;
