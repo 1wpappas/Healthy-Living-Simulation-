@@ -32,3 +32,6 @@ body { margin: 0; background: var(--page); color: var(--ink); font: 400 16px/1.5
 .steps i.on { background: var(--ink); transform: scale(1.3); }
 .loading { position: fixed; left: 50%; top: 62%; transform: translateX(-50%); font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); transition: opacity .4s; }
 @media (prefers-reduced-motion: reduce) { .hl .w > span { transform: none !important; } .ask { opacity: 1 !important; } }
+
+/* Flat headline clearspace masks floor dots and transient trail stamps. */
+.hero-clearspace { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #fff; pointer-events: none; z-index: 1; }

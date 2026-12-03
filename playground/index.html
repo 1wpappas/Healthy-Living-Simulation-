@@ -72,7 +72,11 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; gap: 12px; justify-c
 body.bare .chrome { display: none !important; }
 /* hero mode (?hero=1): the world fills the whole viewport, chrome-free, driven by postMessage scroll */
 body.hero { padding: 0; gap: 0; background: #fff; }
-body.hero .chrome, body.hero #showBtn, body.hero .labels { display: none !important; }
+body.hero .chrome, body.hero #showBtn { display: none !important; }
+body.hero #mainWrap { border: 0; border-radius: 0; }
+body.hero.hide-phrases .labels { display: none; }
+@font-face { font-family: 'Diatype Mono'; src: url('./fonts/ABCDiatypeMono-Medium.ttf') format('truetype'); font-weight: 500; font-display: swap; }
+body.hero .phrase { border-radius: 2px; font-family: 'Diatype Mono', var(--mono); }
 /* frame mode (?frame=1): fixed 866×490 composition canvas for screen-recorded exports — square corners, centered headline, routes keep clear of it */
 body.frame { padding: 0; gap: 0; background: #fff; justify-content: center; }
 body.frame .chrome, body.frame #showBtn, body.frame .labels, body.frame #streetWrap { display: none !important; }
@@ -127,6 +131,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { placePhraseLabel } from './composer-label-layout.mjs';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -149,7 +154,7 @@ const S = {
 const S_DEFAULTS = { tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: true, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4, heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8, world: 'flat-grid', phraseRate: 1, phraseHold: 2.4, focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015, moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28 };
 const PRESETS = {
   sketch: { bg: '#ffffff', ground: '#ffffff', street: '#c3c3c3', building: '#e9e8e5', buildingEdge: '#9b9a98', outline: '#a9a9a9', trails: 'lines', points: false, label: 'v0.12' },
-  night:  { night: true, bg: '#060607', ground: '#0b0b0d', street: '#111114', building: '#141118', buildingEdge: '#2a2236', outline: '#3a3a40', trails: 'dots', points: false, label: 'v0.12b' },
+  dark:   { dark: true, bg: '#08090c', ground: '#08090c', street: '#08090c', building: '#08090c', buildingEdge: '#252833', outline: '#353943', trails: 'stamps', points: false, label: 'Hero · Dark explore' },
   hero:   { bg: '#ffffff', ground: '#ffffff', street: '#ffffff', building: '#ffffff', buildingEdge: '#d9d9d9', outline: '#d4d4d4', trails: 'stamps', points: false, label: 'v0.12c' },
 };
 let P = PRESETS.sketch;
@@ -160,9 +165,21 @@ const frameHeadlineEl = document.getElementById('frameHeadline');
 const DEFAULT_HEADLINE = 'A world of research on your case.';
 function setFrameMode(on) { frameMode = on; document.body.classList.toggle('frame', on); if (on && !frameHeadlineEl.textContent) frameHeadlineEl.textContent = DEFAULT_HEADLINE; layout(); resize(); applyScreen(); }
 if (frameMode) { document.body.classList.add('frame'); frameHeadlineEl.textContent = new URLSearchParams(location.search).get('headline') || DEFAULT_HEADLINE; }
-let heroP = 0;
+let heroP = 0, heroSpace = { left: .28, right: .72, top: .37, bottom: .63 }, heroSpaceDirty = true;
 if (heroMode) { document.body.classList.add('hero'); S.heads = 22; }
-addEventListener('message', (e) => { const d = e.data; if (d && d.type === 'hero-scroll' && typeof d.p === 'number') heroP = Math.min(1, Math.max(0, d.p)); });
+addEventListener('message', (e) => {
+  const d = e.data;
+  if (heroMode && e.source === parent && e.origin === location.origin && d?.type === 'hero-scroll' && Number.isFinite(d.p)) {
+    heroP = Math.min(1, Math.max(0, d.p));
+    parent.postMessage({ type: 'hero-ready' }, location.origin);
+    document.body.classList.toggle('hide-phrases', heroP > 0.001);
+    const box = d.clearspace;
+    if (box && ['left', 'right', 'top', 'bottom'].every(key => Number.isFinite(box[key]) && box[key] >= 0 && box[key] <= 1)
+        && box.left < box.right && box.top < box.bottom && JSON.stringify(box) !== JSON.stringify(heroSpace)) {
+      heroSpace = box; heroSpaceDirty = true;
+    }
+  }
+});
 const gridded = () => S.world === 'flat-grid';
 // flat-grid routes run through the CENTRES of the grid squares (half a cell off the visible lines at integer multiples of gridCell)
 const snapToCellCenter = (v, C) => (Math.round(v / C - 0.5) + 0.5) * C;
@@ -255,7 +272,7 @@ let trailPool = [];   // enabled kinds, dealt per AGENT (not per character type)
 const dealTrails = () => { trailPool = enabledTrailKinds(); };
 const TRAIL_WEIGHT = { stampline: 0.25 };   // solid-line stamps are rare — weighted deal, everything else even odds
 const pickTrail = () => { if (!trailPool.length) return 'off'; let tot = 0; for (const k of trailPool) tot += TRAIL_WEIGHT[k] || 1; let r = Math.random() * tot; for (const k of trailPool) { r -= TRAIL_WEIGHT[k] || 1; if (r <= 0) return k; } return trailPool[trailPool.length - 1]; };
-function saveTrailPrefs() { const m = {}; TRAIL_KINDS.forEach(k => m[k] = !!S[TRAIL_FLAG[k]]); try { !composerSource && localStorage.setItem('lb-trails', JSON.stringify(m)); } catch (e) {} }
+function saveTrailPrefs() { const m = {}; TRAIL_KINDS.forEach(k => m[k] = !!S[TRAIL_FLAG[k]]); try { !composerSource && !heroMode && localStorage.setItem('lb-trails', JSON.stringify(m)); } catch (e) {} }
 const effTrailKind = (a) => a.trailKind || 'off';   // per-agent deal — any shape/colour can carry any trail kind
 const ribbonKind = (k) => k === 'ribbon';
 const stampKind = (k) => k === 'dotstamps' || k === 'stampline';
@@ -264,6 +281,7 @@ const cGround = new THREE.Color(), cTmp = new THREE.Color(), cRibbon = new THREE
 // ribbon tints stay opaque (transparency made corners blend weirdly); the wide band is a bright pastel
 // (high lightness, softened saturation) while the thin centre line keeps the rich stroke colour
 function ribbonColor(ch) {
+  if (ch.dark) return cRibbon.copy(ch.cP).lerp(new THREE.Color(ch.head), 0.65);
   cRibbon.set(ch.head); cRibbon.getHSL(cHsl);
   cRibbon.setHSL(cHsl.h + rand(-0.012, 0.012), cHsl.s * rand(0.7, 0.88), rand(0.84, 0.92));
   return cRibbon;
@@ -433,7 +451,7 @@ const MAX_PHRASES = 2;
 const SPOTS = [[18, -64], [-120, -58], [34, -26], [-150, -18], [10, -92]];
 // one shared pool — any agent can say any phrase; stamps are the trigger, so the pool leans clinical/finding-flavoured
 const PHRASES = ['SIGNAL DETECTED', 'FINDING LOGGED', 'EFFECT SIZE NOTED', 'OUTCOME RECORDED', 'BUILDING EVIDENCE MAP', '{n} STUDIES FOUND', 'EXTRACTING ENDPOINTS', 'CROSS-REFERENCING…',
-  'QUERYING INDEX…', 'SCANNING ABSTRACTS…', 'FOUND A CITATION', 'RANKING SOURCES…', 'CODING STUDIES…', 'DEDUPLICATING…', '{n} THEMES EXTRACTED', 'MERGING FINDINGS…',
+  'QUERYING INDEX…', 'SCANNING ABSTRACTS…', 'FOUND A CITATION', 'RANKING SOURCES…', 'REVIEWING STUDIES…', 'DEDUPLICATING…', '{n} THEMES EXTRACTED', 'MERGING FINDINGS…',
   'PULLING {n} TRIALS', 'FETCHING FULL TEXT…', '{n} PAPERS RETRIEVED', 'SCREENING CITATIONS…', 'CHECKING PROVENANCE', 'VERIFYING DOI…', '{n} CLAIMS AUDITED', 'FLAGGED MISSING DATA'];
 function dropPhrase(ph) {                       // remove one phrase and its DOM elements
   const i = phrases.indexOf(ph); if (i >= 0) phrases.splice(i, 1);
@@ -586,6 +604,20 @@ const CONE_PAL = { green: ['#cefc6f', '#458a00', 'hexagon'], orange: ['#ffd53d',
 const CONE_KEYS = Object.keys(CONE_PAL);
 const CONE_CHARS = Object.fromEntries(CONE_KEYS.map(k => { const [f, st, shape] = CONE_PAL[k], h = HEAD_CHARS[k];
   return [k, { key: k, shape, head: f, eye: st, P: st, S: f, move: h.move, face: h.face, cP: new THREE.Color(st), cS: new THREE.Color(f) }]; }));
+// Separate character records keep the original light palette untouched.
+const DARK_CONE_PAL = {
+  green: ['#141d0c', '#b8f36b', '#506431'],
+  orange: ['#24160d', '#ffae68', '#805037'],
+  mint: ['#0d1826', '#78bdff', '#385875'],
+  blue: ['#191024', '#b696ff', '#594277'],
+  red: ['#250f1e', '#ff87ce', '#78445f'],
+};
+const DARK_CONE_CHARS = Object.fromEntries(CONE_KEYS.map(key => {
+  const [fill, accent, outline] = DARK_CONE_PAL[key];
+  return [key, { ...CONE_CHARS[key], dark: true, head: fill, eye: accent, outline,
+    P: accent, S: fill, cP: new THREE.Color(accent), cS: new THREE.Color(fill) }];
+}));
+const characterPalette = () => P.dark ? DARK_CONE_CHARS : CONE_CHARS;
 // Outlines (per guy, via the stencil buffer). Every guy has its own id: its body writes id*2, its head id*2+1.
 //  body ink: an inverted hull pushed out along the normals, drawn wherever it isn't on this guy's own body or head
 //  head ink: the same for the head, drawn wherever it isn't on this guy's own head (so it crosses other guys too)
@@ -603,7 +635,7 @@ function coneMats(ch, id) {
   const HR = id * 2 + 1, BR = id * 2, st = (ref) => ({ stencilWrite: true, stencilRef: ref, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
   const toon = (c, ref, extra = {}) => new THREE.MeshToonMaterial({ color: c, gradientMap: TOON_STEPS, emissive: new THREE.Color(c).multiplyScalar(.36), toneMapped: false, ...st(ref), ...extra });
   return {
-    band: toon(new THREE.Color(ch.head).lerp(new THREE.Color(ch.eye), 0.16), BR), body: toon(ch.head, BR, { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }), dark: toon(ch.eye, BR),   // (cone pushed back a hair: the head always wins a tie with the cone top)
+    band: toon(new THREE.Color(ch.head).lerp(new THREE.Color(ch.eye), 0.16), BR), body: toon(ch.head, BR, { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }), dark: toon(ch.dark ? new THREE.Color(ch.head).lerp(new THREE.Color(ch.eye), 0.04) : ch.eye, BR),   // (cone pushed back a hair: the head always wins a tie with the cone top)
     fill: toon(ch.head, HR, { side: THREE.DoubleSide }),   // double-sided: hairline cracks in the tessellated head show its own fill, not the ink
     eye: new THREE.MeshBasicMaterial({ color: ch.eye, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, ...st(HR) }) };
 }
@@ -619,7 +651,7 @@ function coneGeos(u) {          // proportions from the hero sim / GLB export: b
   const hull = bowl.slice(); hull.push(V(rAt(HT), HT), V(0, HT));   // runs right up into the head, so the cone's side lines meet the chin with no gap
   return (coneGeoCache[k] = { R, H, bowl: new THREE.LatheGeometry(bowl, 48), cone: new THREE.LatheGeometry(cone, 48), band: new THREE.LatheGeometry(band, 48), hullBody: new THREE.LatheGeometry(hull, 48) });
 }
-function makeConeGuy(key) { return new ConeGuy(CONE_CHARS[key]); }
+function makeConeGuy(key) { return new ConeGuy(characterPalette()[key]); }
 // ---------- Cone guys: the only cast — cone-body characters from the hero sim, Will's soft heads on top ----------
 class ConeGuy extends Agent {
   constructor(ch) {
@@ -717,8 +749,9 @@ ConeGuy.prototype.dressCone = function () {      // (re)build body + head in the
   if (!this.sid) this.sid = 1 + (coneIds++ % 126);
   const ch = this.ch, u = this.u, G = coneGeos(u), id = this.sid, M = coneMats(ch, id), W = u * 0.03;
   if (this.oldMats) this.oldMats.forEach(m => m.dispose());
+  if (this.eyes) this.eyes.forEach(eye => eye.geometry.dispose());
   this.figure.clear(); this.yaw.clear();
-  const bodyInk = inkMat(ch.eye, W, id * 2, THREE.NotEqualStencilFunc, 0xfe);
+  const bodyInk = inkMat(ch.outline || ch.eye, W, id * 2, THREE.NotEqualStencilFunc, 0xfe);
   const bowl = new THREE.Mesh(G.bowl, M.dark), cone = new THREE.Mesh(G.cone, M.body), band = new THREE.Mesh(G.band, M.band), hull = new THREE.Mesh(G.hullBody, bodyInk); hull.renderOrder = 6;
   [bowl, cone, band].forEach(m => m.renderOrder = 5);   // guys draw after the ribbons (4), so a ribbon can never paint over a guy or its outline
   band.visible = false;   // (the darker neck strip read as a smudge under the head)
@@ -728,7 +761,7 @@ ConeGuy.prototype.dressCone = function () {      // (re)build body + head in the
   const mesh = new THREE.Group(); mesh.scale.setScalar(s); mesh.position.set(-(bb.min.x + bb.max.x) / 2 * s, -bb.min.y * s, -(bb.min.z + bb.max.z) / 2 * s);
   this.headMesh = new THREE.Mesh(c.geo, M.fill); this.headMesh.renderOrder = 5; mesh.add(this.headMesh);
   this.eyes = []; for (const sd of [-1, 1]) { const ex = sd * Y_EYE_X * S.eyeSpread, ey = Y_EYES[kind], e = new THREE.Mesh(c.eyeGeo(ex, ey), M.eye); e.scale.setScalar(S.eyeSize); e.position.set(ex, ey, c.eyeZ(ex, ey)); e.renderOrder = 5; mesh.add(e); this.eyes.push(e); }
-  const headInk = inkMat(ch.eye, W / s, id * 2 + 1, THREE.NotEqualStencilFunc), chinInk = inkMat(ch.eye, W / s, id * 2, THREE.EqualStencilFunc, 0xff, false);
+  const headInk = inkMat(ch.outline || ch.eye, W / s, id * 2 + 1, THREE.NotEqualStencilFunc), chinInk = inkMat(ch.outline || ch.eye, W / s, id * 2, THREE.EqualStencilFunc, 0xff, false);
   this.hull = new THREE.Mesh(c.geo, headInk); this.hull.renderOrder = 6; mesh.add(this.hull);
   const chin = new THREE.Mesh(c.geo, chinInk); chin.renderOrder = 7; mesh.add(chin);
   this.yaw.add(mesh); this.neckY = 0.62 * u;
@@ -864,7 +897,9 @@ ConeGuy.prototype.planRoute = function () {
     if (!legFree(p, end) || othersNear(end)) continue;
     route.push(end);
     const path = planPath(route); path.rf = { pts: path.pts, cum: path.cum, len: path.len };   // trails follow the real (filleted) path — rounded corners, one arc table
-    const P = path.pts; let crosses = false;
+    const P = path.pts;
+    if (composerPlacementAllowed && P.some(p => !isFree(p[0], p[1], R))) continue;
+    let crosses = false;
     for (let i = 0; i < P.length && !crosses; i += 4) for (let j = i + 4; j < P.length; j += 4) if (path.cum[j] - path.cum[i] > w * 5 && Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]) < w * 1.6) { crosses = true; break; }
     if (crosses) continue;
     if (frameClear) { let bad = false; for (let i = 0; i < P.length && !bad; i += 3) if (path.cum[i] > S.ribbonWidth && inFrameClear(P[i][0], P[i][1])) bad = true; if (bad) continue; }   // frame mode: no routes through the headline
@@ -1090,7 +1125,7 @@ const mainWarp = warpFor(mainFish, () => S.mainFishK);
 const mainEl = document.querySelector('main'), mainWrap = document.getElementById('mainWrap'), streetWrap = document.getElementById('streetWrap');
 const mainSize = new THREE.Vector2(), streetSize = new THREE.Vector2();
 const narrow = matchMedia('(max-width: 760px)');
-let screenMode = (() => { try { return localStorage.getItem('lb-screen') === 'street' ? 'street' : 'world'; } catch (e) { return 'world'; } })();
+let screenMode = heroMode ? 'world' : (() => { try { return localStorage.getItem('lb-screen') === 'street' ? 'street' : 'world'; } catch (e) { return 'world'; } })();
 function layout() {
   if (frameMode) { mainWrap.style.width = '866px'; mainWrap.style.height = '490px'; streetWrap.style.width = streetWrap.style.height = ''; return; }   // fixed export frame
   if (heroMode) {   // hero: the world view fills the whole iframe, any aspect (the ortho rig adapts via resize())
@@ -1120,9 +1155,29 @@ if (!composerSource) {
   new ResizeObserver(resize).observe(mainWrap); new ResizeObserver(resize).observe(streetWrap);
 }
 
+  const floorDotMaterial = new THREE.ShaderMaterial({
+    uniforms: { uColor: gridMat.uniforms.uColor, uSize: { value: 2.6 * mainR.getPixelRatio() } },
+    vertexShader: `uniform float uSize; void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = uSize; }`,
+    fragmentShader: `uniform vec3 uColor; void main(){ float r = length(gl_PointCoord - vec2(0.5)); float alpha = 0.65 * (1.0 - smoothstep(0.3, 0.5, r)); if(alpha <= 0.0) discard; gl_FragColor = vec4(uColor, alpha); }`,
+    transparent: true, depthWrite: false
+  });
+  const floorDots = new THREE.Points(new THREE.BufferGeometry(), floorDotMaterial);
+  floorDots.position.y = 0.002; floorDots.visible = false; floorDots.frustumCulled = false; scene.add(floorDots);
+  let floorDotCell = null;
+  function rebuildFloorDots() {
+    if (floorDotCell === S.gridCell) return;
+    floorDotCell = S.gridCell;
+    const N = Math.ceil(32 / floorDotCell), positions = [];
+    for (let x = -N; x <= N; x++) for (let z = -N; z <= N; z++) positions.push(x * floorDotCell, 0, z * floorDotCell);
+    const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    floorDots.geometry.dispose(); floorDots.geometry = geometry;
+  }
 // ---------- Presets ("versions") ----------
 let customBg = null, customGrid = null, bgCtl = null, gridCtl = null;   // tweak-panel colour overrides — null means "follow the preset"
 const COL = { bg: '', grid: '' };
+let fringeCtl = null;
+const fringeByMode = { light: S.mainFringe, dark: 0 };
+const colorOverrides = { light: { bg: null, grid: null }, dark: { bg: null, grid: null } };
 const applyCustomColors = () => {
   if (customBg) { mainR.setClearColor(customBg); streetR.setClearColor(customBg); scene.background.set(customBg); groundMat.color.set(customBg); groundLitMat.color.set(customBg); cGround.set(customBg); }   // floor plane + trail fade target follow the background pick too
   if (customGrid) gridMat.uniforms.uColor.value.set(customGrid);
@@ -1132,7 +1187,25 @@ function applyLight() {
   bloomMain.strength = bloomStreet.strength = S.bloom;
 }
 function applyPreset(key) {
+  if (key === 'night') key = 'dark'; // old bookmarks open the fresh dark exploration
+  const wasDark = Boolean(P.dark), nextDark = Boolean(PRESETS[key].dark);
+  if (wasDark !== nextDark) {
+    fringeByMode[wasDark ? 'dark' : 'light'] = S.mainFringe;
+    S.mainFringe = fringeByMode[nextDark ? 'dark' : 'light'];
+    fringeCtl?.updateDisplay();
+    colorOverrides[wasDark ? 'dark' : 'light'] = { bg: customBg, grid: customGrid };
+    ({ bg: customBg, grid: customGrid } = colorOverrides[nextDark ? 'dark' : 'light']);
+  }
   P = PRESETS[key];
+  if (wasDark !== nextDark) {
+    UI.clearTrails(); phrases.slice().forEach(dropPhrase);
+    for (const a of agents) {
+      a.ch = characterPalette()[a.ch.key]; a.dressCone();
+      a.rope.c = a.ch.cP; a.ropeK = null;
+      a.path.setColor(ribbonColor(a.ch)); a.glow.material.color.set(a.ch.P);
+    }
+  }
+  mainFish.uniforms.ca.value = S.mainFringe;
   mainR.setClearColor(P.bg); streetR.setClearColor(P.bg); scene.background = new THREE.Color(P.bg);
   groundMat.color.set(P.ground); cGround.set(P.ground);
   gridMat.uniforms.uColor.value.set(P.outline);
@@ -1154,14 +1227,16 @@ function applyPreset(key) {
   COL.bg = customBg || P.bg; COL.grid = customGrid || P.outline; bgCtl && bgCtl.updateDisplay(); gridCtl && gridCtl.updateDisplay();
   applyCustomColors();
   try { applyWorld(false); } catch (e) {}
-  try { !composerSource && localStorage.setItem('lb-preset', key); } catch (e) {}
+  try { !composerSource && !heroMode && localStorage.setItem('lb-preset', key); } catch (e) {}
 }
 
 // ---------- Controls ----------
 // startPreset is resolved before the GUI so the Version option controller can show it
 let startPreset = 'sketch'; try { startPreset = localStorage.getItem('lb-preset') || 'sketch'; } catch (e) {}
+if (startPreset === 'night') startPreset = 'dark';
 if (!Object.hasOwn(PRESETS, startPreset)) startPreset = 'sketch';
-const linkedPreset = new URLSearchParams(location.search).get('preset'); if (Object.hasOwn(PRESETS, linkedPreset)) startPreset = linkedPreset;
+const requestedPreset = new URLSearchParams(location.search).get('preset');
+const linkedPreset = requestedPreset === 'night' ? 'dark' : requestedPreset; if (Object.hasOwn(PRESETS, linkedPreset)) startPreset = linkedPreset;
 const linkedWorld = new URLSearchParams(location.search).get('world'); if (linkedWorld === 'flat' || linkedWorld === 'flat-grid') S.world = linkedWorld;
 // Mirror object for lil-gui; the real state vars (screenMode, paused, phrasesOn, camKey, S.world) stay the source of truth
 const UI = { screen: screenMode, view: 'iso', cam: camKey, version: startPreset, world: S.world, pause: false, phrases: true, record: false, headline: DEFAULT_HEADLINE,
@@ -1174,8 +1249,8 @@ const viewCtl = gui.add(UI, 'view', { Isometric: 'iso', 'Top-down': 'top', Side:
 const streetCtl = gui.add(UI, 'cam', { Corner: 'corner', High: 'high', Far: 'far' }).name('Street cam').onChange(v => setCam(v));
 streetCtl.hide();   // street cam options only apply on the street screen
 const fisheyeCtl = gui.add(S, 'mainFish').name('Fisheye').onChange(() => applyMainFish());
-const versionCtl = gui.add(UI, 'version', { 'v0.12 · Sketch (your colors)': 'sketch', 'v0.12b · Night (murmur-ish)': 'night', 'v0.12c · Hero (stamp trails)': 'hero' }).name('Version').onChange(v => applyPreset(v));
-const worldCtl = gui.add(UI, 'world', { 'Flat ground · Light grid': 'flat-grid', 'Flat ground · Plain': 'flat' }).name('World').onChange(v => { S.world = v; applyWorld(); });
+const versionCtl = gui.add(UI, 'version', { 'v0.12 · Sketch': 'sketch', 'v0.12c · Hero': 'hero', 'Hero · Dark explore': 'dark' }).name('Version').onChange(v => applyPreset(v));
+const worldCtl = gui.add(UI, 'world', { 'Flat ground · Grid': 'flat-grid', 'Flat ground · Plain': 'flat' }).name('World').onChange(v => { S.world = v; applyWorld(); });
 gui.add(UI, 'pause').name('Pause').onChange(v => { paused = v; });
 gui.add(UI, 'phrases').name('Auto phrases').onChange(v => { phrasesOn = v; });
 gui.add(UI, 'clearTrails').name('Clear trails');
@@ -1183,7 +1258,7 @@ gui.add(UI, 'hide').name('Hide controls');
 gui.add({ shot() { shotReq = true; } }, 'shot').name('Save frame (PNG)');
 recBtn = gui.add(UI, 'record').name('Record PNG sequence').onChange(v => { if (v) { recFrames = []; lastRec = 0; } else finishRec(); });
 gui.add({ reset() {
-  Object.assign(S, S_DEFAULTS); customBg = customGrid = null; applyPreset(UI.version);   // clear colour overrides back to the preset
+  Object.assign(S, S_DEFAULTS); if (P.dark) S.mainFringe = 0; customBg = customGrid = null; applyPreset(UI.version);   // clear colour overrides back to the preset
   rebuildGrid(); applyWorld();                 // rebuilds the grid, clears trails, respawns, syncs world/cone-grid controls
   bokeh.uniforms.focus.value = S.focus; bokeh.uniforms.aperture.value = S.blur; applyLight();
   saveTrailPrefs();
@@ -1214,15 +1289,17 @@ fT.add(S, 'phraseHold', 0.8, 6, 0.1).name('phrase stays (s)');
 const fCol = gui.addFolder('Colors');
 COL.bg = P.bg; COL.grid = P.outline;
 bgCtl = fCol.addColor(COL, 'bg').name('background').onChange(v => { customBg = v; applyCustomColors(); });
-gridCtl = fCol.addColor(COL, 'grid').name('grid lines').onChange(v => { customGrid = v; applyCustomColors(); });
+gridCtl = fCol.addColor(COL, 'grid').name('grid color').onChange(v => { customGrid = v; applyCustomColors(); });
 const fFrame = gui.addFolder('Frame export');
 fFrame.add({ fn: () => setFrameMode(!frameMode) }, 'fn').name('toggle 866×490 frame');
 fFrame.add(UI, 'headline').name('headline').onChange(v => { frameHeadlineEl.textContent = v; });
 function applyWorld(repop = true) {
-  gridMesh.visible = gridded();
+  gridMesh.visible = gridded() && !P.dark;
+  floorDots.visible = gridded() && Boolean(P.dark);
+  if (floorDots.visible) rebuildFloorDots();
   if (gridded()) { S.coneGrid = true; coneGridCtl.disable(); coneGridCtl.updateDisplay(); } else coneGridCtl.enable();
   UI.world = S.world; worldCtl.updateDisplay();
-  try { !composerSource && localStorage.setItem('lb-flat-world', S.world); } catch (e) {}
+  try { !composerSource && !heroMode && localStorage.setItem('lb-flat-world', S.world); } catch (e) {}
   if (repop) { trails = []; stampSpots = []; populate(); }
 }
 const fCG = gui.addFolder('Cone guys');
@@ -1233,7 +1310,7 @@ fCG.add(S, 'eyeSize', 0.4, 2.2, 0.05).name('eye size').onFinishChange(populate);
 fCG.add(S, 'eyeSpread', 0.4, 2.2, 0.05).name('eye spacing').onFinishChange(populate);
 const coneGridCtl = fCG.add(S, 'coneGrid').name('grid routes (hero sim)').onChange(() => agents.forEach(GRID_RESET));
 fCG.add(S, 'avoidTrails').name("avoid each other's ribbons");
-fCG.add(S, 'gridCell', 0.4, 2.5, 0.05).name('grid cell size').onChange(() => { trails = []; stampSpots = []; rebuildGrid(); populate(); });
+fCG.add(S, 'gridCell', 0.4, 2.5, 0.05).name('grid cell size').onChange(() => { trails = []; stampSpots = []; rebuildGrid(); if (P.dark) rebuildFloorDots(); populate(); });
 fCG.add(S, 'trailHold', 0.5, 20, 0.5).name('ribbon stays (sec)');
 const fC = gui.addFolder('Street cam');
 const focusCtl = fC.add(S, 'focus', 1, 20, 0.1).name('focus distance').onChange(v => bokeh.uniforms.focus.value = v);
@@ -1242,16 +1319,11 @@ const fW = gui.addFolder('World fisheye (16:9)');
 const applyMainFish = () => { mainFish.enabled = S.mainFish; mainFish.uniforms.k.value = S.mainFishK; mainFish.uniforms.vig.value = S.mainVig; mainFish.uniforms.ca.value = S.mainFringe; };
 fW.add(S, 'mainFishK', 0, 1.2, 0.01).name('bend').onChange(applyMainFish);
 fW.add(S, 'mainVig', 0, 1, 0.01).name('vignette').onChange(applyMainFish);
-fW.add(S, 'mainFringe', 0, 0.01, 0.0005).name('color fringe').onChange(applyMainFish);
+fringeCtl = fW.add(S, 'mainFringe', 0, 0.01, 0.0005).name('color fringe').onChange(applyMainFish);
 applyMainFish();
 fC.add(S, 'camSway', 0, 3, 0.1).name('camera sway');
 fC.add(S, 'gridFadeNear', 2, 25, 0.5).name('grid fade · near');
 fC.add(S, 'gridFadeFar', 5, 60, 0.5).name('grid fade · far');
-const fN = gui.addFolder('Night light');
-fN.add(S, 'moon', 0, 1.5, 0.05).name('moonlight').onChange(applyLight);
-fN.add(S, 'charGlow', 0, 1.5, 0.05).name('character glow');
-fN.add(S, 'bloom', 0, 2.5, 0.05).name('bloom').onChange(applyLight);
-fN.close();
 const copyBtn = gui.add({ copy() {
   const txt = JSON.stringify({ version: P.label, ...S }, null, 2);
   const done = (msg) => { copyBtn.name(msg); setTimeout(() => copyBtn.name('Copy these settings'), 1800); };
@@ -1283,11 +1355,77 @@ function applyScreen() {
   mainWrap.style.display = street ? 'none' : '';
   streetWrap.style.display = street ? '' : 'none';
   if (street) { viewCtl.hide(); streetCtl.show(); } else { viewCtl.show(); streetCtl.hide(); }
-  try { !composerSource && localStorage.setItem('lb-screen', screenMode); } catch (e) {}
+  try { !composerSource && !heroMode && localStorage.setItem('lb-screen', screenMode); } catch (e) {}
   layout(); resize();
 }
 applyScreen();
 UI.version = startPreset; versionCtl.updateDisplay(); applyPreset(startPreset);
+
+// Hero keeps an isometric footprint reserved throughout the camera scrub, so
+// returning to the headline never finds characters or existing routes inside it.
+const heroClearCamera = ortho.clone();
+let heroViewport = '';
+function refreshHeroClearspace() {
+  const viewport = `${mainWrap.clientWidth}:${mainWrap.clientHeight}`;
+  if (!heroSpaceDirty && viewport === heroViewport) return;
+  heroSpaceDirty = false; heroViewport = viewport;
+  heroClearCamera.copy(ortho);
+  const d = 40;
+  heroClearCamera.position.set(Math.cos(ISO.el) * Math.sin(ISO.az) * d, Math.sin(ISO.el) * d, Math.cos(ISO.el) * Math.cos(ISO.az) * d);
+  heroClearCamera.lookAt(0, 0, 0); heroClearCamera.updateMatrixWorld();
+  composerPlacementAllowed = (x, z, r) => {
+    const project = y => { const p = new V3(x, y, z).project(heroClearCamera); const q = S.mainFish ? mainWarp(p.x, p.y) : [p.x, p.y]; return { x: (q[0] + 1) / 2, y: (1 - q[1]) / 2 }; };
+    const base = project(0), top = project(r * 3.5);
+    const padX = (r + .3) / (heroClearCamera.right - heroClearCamera.left);
+    const padY = (r + .3) / (heroClearCamera.top - heroClearCamera.bottom);
+    return base.x + padX < heroSpace.left || base.x - padX > heroSpace.right || base.y + padY < heroSpace.top || top.y - padY > heroSpace.bottom;
+  };
+  UI.clearTrails();
+  for (const a of agents) {
+    if (!isFree(a.pos.x, a.pos.z, a.R)) a.pos.copy(randomFree(a.R));
+    a.vel.set(0, 0, 0);
+  }
+  phrases.slice().forEach(dropPhrase);
+}
+function heroCharacterBox(agent) {
+  const points = [];
+  for (const object of [agent.body, agent.head]) {
+    object.updateMatrixWorld(true);
+    object.traverse(mesh => {
+      if (!mesh.isMesh || !mesh.visible) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const b = mesh.geometry.boundingBox;
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
+        const p = new V3(x, y, z).applyMatrix4(mesh.matrixWorld).project(ortho), q = S.mainFish ? mainWarp(p.x, p.y) : [p.x, p.y];
+        points.push({ x: (q[0] + 1) * mainWrap.clientWidth / 2, y: (1 - q[1]) * mainWrap.clientHeight / 2 });
+      }
+    });
+  }
+  return { left: Math.min(...points.map(p => p.x)), right: Math.max(...points.map(p => p.x)), top: Math.min(...points.map(p => p.y)), bottom: Math.max(...points.map(p => p.y)) };
+}
+let nextHeroPhrase = 0;
+function placeHeroPhrases() {
+  if (heroP > .001) return;
+  const boxes = new Map(agents.map(a => [a, heroCharacterBox(a)]));
+  const width = mainWrap.clientWidth, height = mainWrap.clientHeight;
+  const obstacles = [...boxes.values(), { left: heroSpace.left * width, right: heroSpace.right * width, top: heroSpace.top * height, bottom: heroSpace.bottom * height }];
+  // Ambient phrases also speak between stamp events, using the same shared pool.
+  if (simTime >= nextHeroPhrase && phrases.length < MAX_PHRASES) {
+    const candidates = agents.filter(a => { const b = boxes.get(a); return b.top > 30 && b.bottom < height && b.right > 0 && b.left < width && !phrases.some(ph => ph.agent === a); });
+    if (candidates.length) showPhrase(pick(candidates), simTime);
+    nextHeroPhrase = simTime + 1.4;
+  }
+  for (const ph of phrases) {
+    const el = ph.els[0], anchor = boxes.get(ph.agent);
+    const box = anchor && placePhraseLabel({ anchor, width: el.offsetWidth, height: el.offsetHeight, viewportWidth: width, viewportHeight: height, obstacles });
+    el.style.opacity = box ? '1' : '0';
+    if (box) { el.style.transform = `translate(${box.left}px, ${box.top}px)`; obstacles.push(box); }
+  }
+}
+if (heroMode) {
+  layout(); resize(); placeOrtho(); refreshHeroClearspace();
+  gridMesh.visible = false; floorDots.visible = true; rebuildFloorDots();
+}
 
 // ---------- Loop ----------
 populate(); layout(); resize();
@@ -1359,6 +1497,7 @@ function keepHover(now) {
 }
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
+  if (heroMode) refreshHeroClearspace();
   if (!paused) { simTime += dt; for (const a of agents) a.update(dt, simTime); }
   updateTrails(simTime);
   for (const a of agents) { a.glow.visible = nightOn; a.shadow.visible = !nightOn;
@@ -1367,11 +1506,16 @@ function frame() {
   gridMat.uniforms.uNear.value = S.gridFadeNear; gridMat.uniforms.uFar.value = S.gridFadeFar;
   gridMat.uniforms.uFade.value = (screenMode === 'street' && gridMesh.visible) ? 1 : 0;
   if (screenMode === 'world') {
-    if (heroMode) {   // scroll-driven camera: p=0 isometric, p=1 top-down (viewNow's exponential lerp smooths the chase)
-      const hp = heroP * heroP * (3 - 2 * heroP);
-      viewGoal = { el: ISO.el + (TOP.el - ISO.el) * hp, az: ISO.az + (TOP.az - ISO.az) * hp, zoom: ISO.zoom + (TOP.zoom - ISO.zoom) * hp, lift: ISO.lift + (TOP.lift - ISO.lift) * hp };
+    if (heroMode) {
+      // Scroll is a scrubber: one position always produces one camera pose,
+      // without easing the progress or chasing the target over later frames.
+      viewNow = { el: ISO.el + (TOP.el - ISO.el) * heroP, az: ISO.az + (TOP.az - ISO.az) * heroP,
+        zoom: ISO.zoom + (TOP.zoom - ISO.zoom) * heroP, lift: ISO.lift + (TOP.lift - ISO.lift) * heroP };
+      viewGoal = { ...viewNow };
+    } else {
+      const k = 1 - Math.exp(-dt * 4); viewNow.el += (viewGoal.el - viewNow.el) * k; viewNow.az += (viewGoal.az - viewNow.az) * k; viewNow.zoom += (viewGoal.zoom - viewNow.zoom) * k; viewNow.lift += (viewGoal.lift - viewNow.lift) * k;
     }
-    const k = 1 - Math.exp(-dt * 4); viewNow.el += (viewGoal.el - viewNow.el) * k; viewNow.az += (viewGoal.az - viewNow.az) * k; viewNow.zoom += (viewGoal.zoom - viewNow.zoom) * k; viewNow.lift += (viewGoal.lift - viewNow.lift) * k; placeOrtho();
+    placeOrtho();
     trailMat.resolution.copy(mainSize); trailMat.linewidth = S.trailWidth; mainComposer.render();
   } else {
     const t = performance.now() / 1000, sway = Math.sin(t * 0.25) * 0.35 * S.camSway;
@@ -1383,6 +1527,7 @@ function frame() {
   }
   captureFrame();
   keepHover(simTime); placePhrases(simTime, CAMS);
+  if (heroMode) placeHeroPhrases();
 
   requestAnimationFrame(frame);
 }
@@ -1392,7 +1537,7 @@ function frame() {
 if (composerSource) {
   screenMode = 'world';
   const labels = document.getElementById('mainLabels');
-  let composerMode = 'hero';
+  let composerMode = 'hero', nextStagePhrase = 0, stageTraces = [], stageTraceLines = 2;
   const setWhite = () => {
     scene.background.set('#ffffff'); groundMat.color.set('#ffffff');
     cGround.set('#ffffff'); mainR.setClearColor('#ffffff');
@@ -1401,13 +1546,70 @@ if (composerSource) {
     THREE, scene, camera: ortho, canvas: mainCanvas, labels,
     settings: () => ({ ...S }),
     agents: () => agents,
-    setMode(mode, allowed) {
+    phrases: () => phrases,
+    setMode(mode, allowed, sideScroll = false) {
+      phrases.slice().forEach(dropPhrase); stageTraces = []; nextStagePhrase = simTime;
+      mainFish.enabled = S.mainFish && !sideScroll;
       composerMode = mode; composerPlacementAllowed = mode === 'iso' ? allowed : null;
       const simulation = mode === 'iso';
       agentGroup.visible = headGroup.visible = stampGroup.visible = simulation;
       trailMesh.visible = dotMesh.visible = cellMesh.visible = simulation;
       gridMesh.visible = mode !== 'hero'; labels.hidden = !simulation;
       phrasesOn = simulation; setWhite();
+    },
+    removeCharacterPhrases(character) {
+      phrases.filter(ph => ph.agent === character).forEach(dropPhrase);
+      stageTraces = stageTraces.filter(trace => trace.agent !== character);
+    },
+    advanceStagePhrases(dt, characters, enabled, lineCount = 2) {
+      if (composerMode !== 'stage') return;
+      simTime += dt;
+      labels.hidden = !enabled;
+      if (!enabled || !characters.length || stageTraceLines !== lineCount) {
+        phrases.slice().forEach(dropPhrase); stageTraces = []; nextStagePhrase = simTime;
+        stageTraceLines = lineCount;
+        if (!enabled || !characters.length) return;
+      }
+      for (const trace of [...stageTraces]) {
+        if (simTime - trace.born > trace.duration + S.phraseHold) {
+          trace.lines.forEach(dropPhrase); stageTraces.splice(stageTraces.indexOf(trace), 1);
+        }
+      }
+      // Fixed characters never stamp trails. Reuse the original phrase pool and
+      // character colors, but present a sequential typed trace with no fade/scale.
+      if (S.phraseRate > 0 && simTime >= nextStagePhrase && stageTraces.length < MAX_PHRASES) {
+        const candidates = characters.filter(character => !stageTraces.some(trace => trace.agent === character));
+        if (candidates.length) {
+          const agent = pick(candidates), trace = { agent, born: simTime, duration: 0, lines: [] };
+          const flip = Math.random() < 0.5, bg = flip ? agent.ch.P : agent.ch.S, fg = flip ? agent.ch.S : agent.ch.P;
+          const pool = [...PHRASES];
+          for (let i = 0; i < lineCount; i++) {
+            const text = pool.splice(Math.floor(Math.random() * pool.length), 1)[0].replace('{n}', 2 + ((Math.random() * 13) | 0));
+            const el = document.createElement('div'); el.className = 'phrase';
+            el.style.background = bg; el.style.color = fg; el.style.opacity = '1';
+            const typed = document.createElement('span'); typed.className = 'phrase-text';
+            const measure = document.createElement('span'); measure.className = 'phrase-measure'; measure.textContent = text; measure.setAttribute('aria-hidden', 'true');
+            el.append(typed, measure); labels.append(el);
+            const ph = { agent, els: [el], trace, typed, measure, letters: Array.from(text), start: trace.duration, typedCount: 0 };
+            trace.duration += ph.letters.length * 0.045 + 0.35;
+            trace.lines.push(ph); phrases.push(ph);
+          }
+          // A composition loaded while paused should still have a readable trace.
+          if (dt === 0) trace.born -= trace.duration;
+          stageTraces.push(trace);
+        }
+        nextStagePhrase = simTime + (1.2 + Math.random() * 1.2) / S.phraseRate;
+      }
+      for (const trace of stageTraces) for (const ph of trace.lines) {
+        const age = simTime - trace.born - ph.start;
+        const count = age < 0 ? 0 : Math.min(ph.letters.length, 1 + Math.floor(age / 0.045));
+        if (count !== ph.typedCount) { ph.typed.textContent = ph.letters.slice(0, count).join(''); ph.typedCount = count; }
+      }
+    },
+    setGridVisible(visible, dotted = true) {
+      gridMesh.visible = Boolean(visible) && !dotted;
+      floorDots.visible = Boolean(visible) && dotted;
+      if (floorDots.visible) rebuildFloorDots();
     },
     resize(width, height, camera) {
       mainR.setSize(width, height, false);
@@ -1417,7 +1619,7 @@ if (composerSource) {
       ortho.left = -frustum * aspect / 2; ortho.right = -ortho.left;
       ortho.top = frustum / 2; ortho.bottom = -frustum / 2;
       Object.assign(viewNow, camera, { lift: 0 });
-      camTarget.set(camera.tx || 0, 0, camera.tz || 0);
+      camTarget.set(camera.tx || 0, camera.ty || 0, camera.tz || 0);
       ortho.zoom = camera.zoom; ortho.updateProjectionMatrix(); placeOrtho();
       mainFish.uniforms.aspect.value = aspect;
       trailMat.resolution.copy(mainSize); trailMat.linewidth = S.trailWidth;
@@ -1454,9 +1656,9 @@ if (composerSource) {
       mainComposer.render();
       if (composerMode === 'iso') placePhrases(simTime, [[ortho, wrap, (x, y) => S.mainFish ? mainWarp(x, y) : [x, y]], [persp, streetWrap, null]]);
     },
-    project(x, y) { return S.mainFish ? mainWarp(x, y) : [x, y]; },
+    project(x, y) { return mainFish.enabled ? mainWarp(x, y) : [x, y]; },
     unproject(x, y) {
-      if (!S.mainFish) return [x, y];
+      if (!mainFish.enabled) return [x, y];
       const aspect = mainFish.uniforms.aspect.value, k = S.mainFishK;
       const factor = (1 + k * (x * x * aspect * aspect + y * y)) / (1 + k * (aspect * aspect + 1));
       return [x * factor, y * factor];
@@ -1470,7 +1672,10 @@ if (composerSource) {
       return guy;
     }
   };
-} else requestAnimationFrame(frame);
+} else {
+  requestAnimationFrame(frame);
+  if (heroMode && parent !== window) parent.postMessage({ type: 'hero-ready' }, location.origin);
+}
 </script>
 </body>
 </html>

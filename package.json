@@ -1,0 +1,8 @@
+{
+  "name": "healthy-living-simulation",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix scroll-pilot run dev",
+    "build": "npm --prefix scroll-pilot run build"
+  }
+}

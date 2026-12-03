@@ -4,15 +4,14 @@ A living, breathing map of little characters doing research. The main characters
 
 The project started from [murmur.living](https://murmur.living): a city block where every shape follows its own movement rules and leaves a trail. The theme is health and cancer research. Each character is an "agent" doing work ("PULLING 3 NEW TRIALS"), and the map shows that work as motion.
 
-The repo holds the prototypes, an archive and a set of 3D characters. [`index.html`](index.html) at the root is a browseable index of all of them:
+The repo holds the prototypes and a set of 3D characters. The plain white [Experiments index](http://localhost:3000/) is the single entry point, implemented in [`scroll-pilot/app/page.jsx`](scroll-pilot/app/page.jsx):
 
 | Folder | What it is | Tech |
 | --- | --- | --- |
 | [`playground/`](playground/) | **The Living Block playground.** One HTML file with both flat grounds, every trail and camera as a switchable option; the cast is the cone guys. This is the main sandbox. | Plain HTML + three.js r160 (from a CDN) + lil-gui |
 | [`hero-sim/`](hero-sim/) | **The Healthier hero sim.** The website hero: cone guys make paths around the headline, with a frosted nav and a dial kit for every look setting. | Plain HTML, 2D canvas + three.js r160 for the heads, lil-gui |
-| [`assets/3d/`](assets/3d/) | **Cone guys:** the five characters as 3D `.glb` models, plus a small viewer. | glTF 2.0 |
-| [`scroll-pilot/`](scroll-pilot/) | **The scroll pilot.** A five-step scroll story: the hero head, then letter-shaped paths, then an aerial view, then the type fills in. | Next.js 15, React 19, three.js r170, opentype.js |
-| [`archive/v011/`](archive/v011/) | **Playground v0.11, frozen.** A verbatim copy of `playground/index.html` as committed in `858593e`, kept for comparison. | Same as the playground |
+| [`assets/3d/`](assets/3d/) | **Cone guys:** the five characters as 3D `.glb` models. | glTF 2.0 |
+| [`scroll-pilot/`](scroll-pilot/) | **Experiments app.** The white index and two hero scroll studies; serves all current prototypes on port 3000. | Next.js 15, React 19, three.js r170 |
 
 ![Cone guys laying ribbon paths on flat ground](docs/shots/v012-cone-guys-paths.png)
 
@@ -20,58 +19,39 @@ The repo holds the prototypes, an archive and a set of 3D characters. [`index.ht
 
 ## Quick start
 
-Start at the root [`index.html`](index.html): a browseable index of every study with screenshot plates and direct links. Serve the repo root so the ES-module pages and the generated previews work:
+Run one development server from the repository root:
 
 ```bash
-python3 -m http.server 8040        # then open http://localhost:8040/
+npm --prefix scroll-pilot install   # first checkout only
+npm run dev                        # http://localhost:3000/
 ```
 
-### Playground (no install)
+Use the plain white [Experiments index](http://localhost:3000/) for every study. The Next.js server also serves the shared static prototypes through the symlinks in `scroll-pilot/public/`; a separate Python/static server is not needed.
 
-The playground is a single self-contained file. Open it in a browser:
+- [Playground](http://localhost:3000/playground/index.html)
+- [Scene composer](http://localhost:3000/playground/composer.html)
+- [Hero iframe](http://localhost:3000/hero-iframe)
+- [Hero port](http://localhost:3000/hero-port)
 
-```bash
-open playground/index.html          # macOS
-# or serve it, which some browsers need for ES modules:
-npx serve playground                # then visit the printed URL
-```
+Development and production use separate build directories, so `npm run build` does not disrupt the running development server. Browser-saved compositions belong to their origin; keep using `http://localhost:3000` consistently.
 
-It loads three.js and lil-gui from jsDelivr, so the first load needs an internet connection. Append `?preset=sketch`, `?preset=night` or `?preset=hero` to open a specific version (v0.12, v0.12b, v0.12c), and `?world=flat-grid` or `?world=flat` to pick the ground (the light grid is the default).
+### Playground (no separate install)
 
-### Playground archive (historical source)
+Open the Playground through the Experiments index. It loads three.js and lil-gui from jsDelivr, so the first load needs an internet connection. Append `?preset=sketch`, `?preset=night` or `?preset=hero` to open a specific version, and `?world=flat-grid` or `?world=flat` to pick the ground.
 
-[`archive/v011/index.html`](archive/v011/index.html) is the playground frozen at v0.11 — a verbatim copy of `playground/index.html` as committed in `858593e` ("Add Living Block playground and scroll pilot with README"), before the cone-guys cast and flat ground world existed. The only differences are a provenance comment and the same `?preset=` deep links; the index links each archived version directly.
+### Experiments app
 
-### Scroll pilot
-
-The live preview is a generated static export in `scroll-pilot/preview/` — git-ignored, so a fresh checkout prepares it once:
-
-```bash
-cd scroll-pilot
-# 1. Copy the two licensed KMR Melange Grotesk .otf files into public/fonts/
-#    (see public/fonts/README.md — the font files are not committed)
-npm ci
-npm run build                            # writes out/
-python3 relativize.py out preview        # rewrites out/ -> preview/, runnable from any folder
-cd ..
-python3 -m http.server 8040              # open http://localhost:8040/scroll-pilot/preview/
-```
-
-To hack on it instead, `cd scroll-pilot && npm run dev` serves the app at http://localhost:3000. [`scroll-pilot/index.html`](scroll-pilot/index.html) is a static storyboard + setup page that stays available even before the preview is built, and links to the live export once it exists.
+`npm run build` creates the optional static export in `scroll-pilot/out/`. Generated exports are git-ignored. The development entry point remains `http://localhost:3000/`.
 
 ### Hero sim
 
-```bash
-npx serve hero-sim                  # then visit the printed URL
-```
-
-For the real type, copy the three ABC Diatype `.otf` files into `hero-sim/fonts/` (see the README there) — they are optional; without them the page falls back to system fonts, and the dial kit can also pick Google fonts. Press **D** to show or hide the dial kit.
+Open [the hero simulation](http://localhost:3000/hero-sim/index.html) from the same index. The three optional ABC Diatype `.otf` files belong in `hero-sim/fonts/`; see its README. Without them, the page falls back to system fonts. Press **D** to show or hide the dial kit.
 
 ### What's committed vs. fetched
 
 - **Committed:** all HTML/JS/CSS source, the `.glb` models, screenshots, and the generated `preview/` is *not* committed (git-ignored, like `out/`).
-- **Local font files (licensed, not committed):** the two KMR `.otf` files for the scroll pilot (required — they build the letter paths) and the three ABC Diatype `.otf` files for the hero sim (optional — system-font fallback).
-- **CDN:** playground, hero sim and the cast viewer pull three.js/lil-gui from jsDelivr at runtime; the scroll pilot bundles its own three.js into the export.
+- **Local font files (licensed, not committed):** the two KMR `.otf` files for the hero scroll studies (optional — system-font fallback) and the three ABC Diatype `.otf` files for the hero sim (optional — system-font fallback).
+- **CDN:** playground and hero sim pull three.js/lil-gui from jsDelivr at runtime; the experiments app bundles its own three.js into the export.
 
 ---
 
@@ -166,30 +146,6 @@ All trails are a **rope**: a chain of points dragged behind each character that 
 
 ---
 
-## The scroll pilot in depth
-
-A single scroll-snapped page with five steps, each about one screen tall:
-
-![Scroll pilot steps](docs/shots/scroll-pilot-steps.png)
-
-0. **Hero:** the green head floats in its wire ball under the d1 headline, which rises word by word with the button fading in after, as on the d1 page.
-1. **Pull back:** the camera pulls back into a tight isometric view on the **r** of "research". Thirty-eight characters roll along paths that are secretly letter outlines, but the view is too close to read them.
-2. **Track:** the camera tracks along the line from the **r** in "research" to the **r** in "your". This move is scrubbed by scroll over five screens, so it goes as slowly as you scroll.
-3. **Aerial:** the camera zooms out to straight overhead. The balls become coloured dots and the paths read as *"A world of research on your case."*
-4. **Fill:** the type fills in.
-
-| File | Role |
-| --- | --- |
-| `components/ScrollPilot.jsx` | The page, headline animation, and mapping scroll position to a 0–4 progress value |
-| `lib/scene.js` | three.js scene: camera keyframes, characters, paths, dots, fill. Tweak `SETTINGS` at the top (count, ball size, speed, iso zoom, colours). |
-| `lib/letters.js` | Sets the sentence in KMR Melange Grotesk with opentype.js and turns each glyph into closed paths the characters can follow |
-| `lib/heads.js` | The soft heads, ported from the healthier d1 page |
-| `relativize.py` | Turns `out/` into a copy that runs from any folder (used for the Claude preview link) |
-
-**Fonts:** KMR Melange Grotesk is a licensed typeface, so it is not committed. Copy the two `.otf` files into `scroll-pilot/public/fonts/` as described in [that folder's README](scroll-pilot/public/fonts/README.md).
-
----
-
 ## The hero sim in depth
 
 ![The hero sim with the new palette and the dial kit](docs/shots/hero-sim.png)
@@ -231,7 +187,7 @@ Five ready-made 3D characters live in [`assets/3d/`](assets/3d/) as `.glb` files
 
 **Mesh names.** Each figure is a group named `cone-<shape>-<colour>` with four parts: `bowl`, `cone`, `head` (made of `head-shell` plus two `eye` meshes). Materials are named `<colour>-light` and `<colour>-dark`, so you can recolour them in Blender, Spline or code.
 
-**Getting the cel look.** glTF only stores base colours (PBR standard materials). For the flat cel style, swap each material for a `MeshToonMaterial` in the same colour, as the snippet below shows. [`assets/3d/viewer.html`](assets/3d/viewer.html) renders the models with their own materials — serve the folder (`npx serve assets/3d`) and open the viewer to drag and orbit.
+**Getting the cel look.** glTF only stores base colours (PBR standard materials). For the flat cel style, swap each material for a `MeshToonMaterial` in the same colour, as the snippet below shows.
 
 ```js
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -261,4 +217,4 @@ new GLTFLoader().load('cone-star-orange.glb', (gltf) => {
 
 ## Credits
 
-Concept and art direction by Will. Inspired by [murmur.living](https://murmur.living). Head geometry ported from the team's healthier d1 page. Built with [three.js](https://threejs.org), [lil-gui](https://lil-gui.georgealways.com), [Next.js](https://nextjs.org) and [opentype.js](https://opentype.js.org).
+Concept and art direction by Will. Inspired by [murmur.living](https://murmur.living). Head geometry ported from the team's healthier d1 page. Built with [three.js](https://threejs.org), [lil-gui](https://lil-gui.georgealways.com), [Next.js](https://nextjs.org).

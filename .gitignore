@@ -1,7 +1,10 @@
 node_modules/
 .next/
+.next-dev/
 out/
 preview/
 scroll-pilot/public/fonts/*.otf
 .DS_Store
 hero-sim/fonts/*.otf
+
+playground/fonts/*.ttf

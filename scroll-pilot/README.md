@@ -1,21 +1,24 @@
-# Healthier scroll pilot (Next.js)
+# Healthier experiments app (Next.js)
 
-Five scroll steps, each one screen tall and snapping:
-0. The green head floats in its wire ball under the d1 headline (same word-by-word rise and button fade as d1).
-1. The camera pulls back to a tight isometric view on the r of "research". Everyone rolls along paths that are really letter outlines.
-2. The camera tracks along the line to the r of "your", still too close to read.
-3. It zooms out to straight overhead. The balls become coloured dots and the paths read as "A world of research on your case."
-4. The type fills in.
+The plain white Experiments index is the single entry point at http://localhost:3000/.
 
-## Run it
-    npm install
-    npm run dev        # http://localhost:3000
+## Run
 
-## Where things live
-- `components/ScrollPilot.jsx`: page, headline animation, scroll progress
-- `lib/scene.js`: camera moves, characters, rope dot trails, paths, fill (tweak `SETTINGS` at the top)
-- `lib/letters.js`: sets the sentence in KMR Melange Grotesk and turns it into paths
-- `lib/heads.js`: Will's soft heads, ported from healthier/public/d1/yii.js
-- `public/fonts`: KMR Melange Grotesk. Not committed (licensed font); copy it in from the healthier repo, see `public/fonts/README.md`
+From the repository root:
 
-`npm run build` writes a static site to `out/`. `python3 relativize.py out preview` makes a copy that works from any folder (used for the Claude preview link).
+```bash
+npm --prefix scroll-pilot install
+npm run dev
+```
+
+## Current routes
+
+- `/hero-iframe`: hero scroll using the Playground world in an iframe.
+- `/hero-port`: hero scroll using `lib/heroWorld.js`.
+- `/playground/index.html`: current Playground.
+- `/playground/composer.html`: scene composer with native DialKit controls. Enter pixel dimensions in the top bar, or choose an aspect ratio preset. Dimensions save independently for each composition.
+- `/hero-sim/index.html`: standalone hero simulation.
+
+Static prototypes and shared model assets are served through the symlinks in `public/`. Keep the shared `.glb` assets and fonts used by current scenes.
+
+`npm run build` from the repository root writes a static site to `scroll-pilot/out/`. Development uses `.next-dev/`, keeping production builds separate from the running server. `python3 relativize.py out preview` optionally creates a relative-path export from this directory.
