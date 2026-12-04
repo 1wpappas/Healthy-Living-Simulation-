@@ -133,6 +133,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { placePhraseLabel } from './composer-label-layout.mjs';
 import { G as RG, G_DEFAULTS as RG_DEFAULTS, GRADIENT_PALETTES, initRichGradient, gradientMaterial, eyeColor, refreshGradientDials, tickRichGradient, setGradientBackground, marbleShell } from './rich-gradient-theme.js';
+import { MT, MT_DEFAULTS, metalMaterial, refreshMetal, createSpotFloor, syncSpotFloor } from './metal-spot.js';
 import { GF, GF_DEFAULTS, FLOOR_SURFACES, DARK_STUDIOS, LIGHT_STUDIO, HEALTHIER_BLOOM, createGlassFloor, syncGlassFloor, markGlass } from './glass-floor.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
@@ -158,6 +159,7 @@ const S = {
 S.cast = (() => { const q = new URLSearchParams(location.search).get('cast'); if (q === 'orbs' || q === 'cone') return q; try { return localStorage.getItem('lb-cast') === 'orbs' ? 'orbs' : 'cone'; } catch (e) { return 'cone'; } })();
 S.floor = (() => { const q = new URLSearchParams(location.search).get('floor'); if (q === 'glass' || q === 'plain') return q; try { return localStorage.getItem('lb-floor') === 'plain' ? 'plain' : 'glass'; } catch (e) { return 'glass'; } })();   // healthier glass floor under gradient guys
 { const g = new URLSearchParams(location.search).get('glass');   // ?glass=clear: the gradient's deep end turns to clear glass; ?glass=marble: glass marble orbs
+  if (g === 'metal') S.metal = true;
   if (g === 'clear') RG.clearGlass = 1; if (g === 'marble') { RG.clearGlass = 1; RG.marble = 1; } }
 S.theme = (() => { const q = new URLSearchParams(location.search).get('theme'); if (q === 'gradient' || q === 'cel') return q; try { return localStorage.getItem('lb-theme') === 'gradient' ? 'gradient' : 'cel'; } catch (e) { return 'cel'; } })();
 const S_DEFAULTS = { tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: false, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4, heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8, world: 'flat-grid', phraseRate: 1, phraseHold: 2.4, focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015, moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28 };
@@ -774,6 +776,15 @@ ConeGuy.prototype.dressOrb = function (M) {
   const bodyMat = gradientMaterial(ch.key, false, new V3(), new V3(1, 1, 1), st(id * 2), { marble: true });
   const headMat = gradientMaterial(ch.key, true, new V3(), new V3(1, 1, 1), st(id * 2 + 1), { marble: true });
   // Glass marble: the gradient becomes a smaller core inside a clear shell (a child, so it rolls with the ball)
+  if (S.metal) {   // v10: polished metal pellets in our palette on the spotlight stage
+    bodyMat.dispose(); headMat.dispose();
+    const pal = RG.palette[ch.key], bm = metalMaterial(mainR, pal, st(id * 2)), hm = metalMaterial(mainR, pal, st(id * 2 + 1));
+    this.orbBody = new THREE.Mesh(ORB_GEO, bm); this.orbBody.scale.setScalar(r); this.orbBody.renderOrder = 5;
+    if (this.orbQ) this.orbBody.quaternion.copy(this.orbQ); this.orbQ = this.orbBody.quaternion; this.figure.add(this.orbBody);
+    this.headMesh = new THREE.Mesh(ORB_GEO, hm); this.headMesh.scale.setScalar(headR); this.headMesh.position.y = headR; this.headMesh.renderOrder = 5; this.yaw.add(this.headMesh);
+    this.eyes = []; this.headKind = 'orb'; this.neckY = r + gap; this.oldMats = [bm, hm];
+    return;
+  }
   const marble = RG.marble > 0, k = marble ? RG.marbleCore : 1, mats = [bodyMat, headMat];
   const shell = (mesh) => { if (!marble) return; const m = marbleShell(ch.key); mats.push(m); const s = new THREE.Mesh(ORB_GEO, m); s.scale.setScalar(1 / k); s.renderOrder = 6; mesh.add(s); };
   this.orbBody = new THREE.Mesh(ORB_GEO, bodyMat); this.orbBody.scale.setScalar(r * k); this.orbBody.renderOrder = 5; shell(this.orbBody);
@@ -1125,9 +1136,16 @@ initRichGradient(mainR);   // the gradient glass builds healthier's studio refle
 const glassFloor = createGlassFloor(scene);
 // healthier's glass floor goes under the gradient guys (orbs, or cone guys in the Rich gradient look); Plain keeps the flat floor
 const gradientGuys = () => S.cast === 'orbs' || S.theme === 'gradient';
-const glassOn = () => S.floor === 'glass' && gradientGuys() && !nightOn;
+const metalOn = () => Boolean(S.metal) && S.cast === 'orbs' && !nightOn;
+const glassOn = () => S.floor === 'glass' && gradientGuys() && !nightOn && !metalOn();
 // Dark version + gradient guys = healthier's dark gallery: its backdrop colour, floor, dimmer lights and soft bloom.
 function applyGradientStudio() {
+  if (metalOn()) {   // v10 spotlight stage: black room, the light comes from straight above
+    const bg = MT.stage; mainR.setClearColor(bg); streetR.setClearColor(bg); scene.background.set(bg); groundMat.color.set(bg); cGround.set(bg);
+    setGradientBackground(bg); hemi.intensity = 0.25; sun.intensity = 2.4;
+    bloomMain.enabled = true; bloomMain.strength = MT_BLOOM.strength; bloomMain.radius = MT_BLOOM.radius; bloomMain.threshold = MT_BLOOM.threshold;
+    return;
+  }
   const dark = Boolean(P.dark && !nightOn && gradientGuys()), st = DARK_STUDIOS[GF.studio] || DARK_STUDIOS['Charcoal gallery'];
   const bg = customBg || (dark ? st.bg : P.bg);
   mainR.setClearColor(bg); streetR.setClearColor(bg); scene.background.set(bg); groundMat.color.set(customBg || (dark ? st.bg : P.ground)); cGround.set(customBg || (dark ? st.bg : P.ground));
@@ -1136,11 +1154,16 @@ function applyGradientStudio() {
   hemi.intensity = dark ? 2.2 * st.hemi / LIGHT_STUDIO.hemi : 2.2; sun.intensity = dark ? 1.4 * st.key / LIGHT_STUDIO.key : 1.4;   // healthier's dark/light light ratios on the playground's own lights
   bloomMain.enabled = dark; if (dark) { bloomMain.strength = HEALTHIER_BLOOM.strength * st.bloomScale; bloomMain.radius = HEALTHIER_BLOOM.radius; bloomMain.threshold = st.bloomThreshold; }
 }
-let glassWas = false;
+let glassWas = false, metalWas = false;
+const MT_BLOOM = { strength: 0.45, radius: 0.5, threshold: 0.82 };   // the spotlight glints on the metal bloom a little
+const spotFloor = createSpotFloor(scene), spotGuys = [];
 function prepGlass() {   // per frame: the floor's own contact shadow replaces the round drop shadows while it is on
-  const on = glassOn(); glassFloor.visible = on;
+  const metal = metalOn();
+  const on = glassOn() || metal; glassFloor.visible = glassOn(); spotFloor.visible = metal;
   if (on || glassWas) for (const a of agents) if (a.shadow) a.shadow.visible = !on && !nightOn;
-  glassWas = on; syncGlassFloor(scene);
+  if (metal) { gridMesh.visible = false; spotGuys.length = 0; for (const a of agents) spotGuys.push({ x: a.pos.x, z: a.pos.z, r: 0.5 * a.u, palette: RG.palette[a.ch.key] }); syncSpotFloor(spotGuys, mainSize); }
+  else if (metalWas) { try { applyWorld(false); } catch (e) {} applyGradientStudio(); }
+  glassWas = on; metalWas = metal; syncGlassFloor(scene);
 }
 function setFloor(f) { S.floor = f === 'plain' ? 'plain' : 'glass'; UI.floor = S.floor; floorCtl?.updateDisplay(); try { !composerSource && !heroMode && localStorage.setItem('lb-floor', S.floor); } catch (e) {} }
 mainR.setPixelRatio(Math.min(2, devicePixelRatio));
@@ -1382,24 +1405,25 @@ const LOOKS = {
   v8: { label: 'v8 · Glass marble, head colour from top', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'marble', clearStyle: 'gradual', headFromTop: true },
   v9: { label: 'v9 · Two tone (palette) + a little clear', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'twoTone', headFromTop: true },
   v91: { label: 'v9.1 · Clean two tone, no clear', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'twoToneSolid', headFromTop: true, lightShade: 1, formShade: 0.6 },
+  v10: { label: 'v10 · Chrome pellets on a spotlight stage', floor: 'plain', brightness: 1.2, preset: 'sketch', glass: 'metal' },
 };
 function applyLook(id) {
   const L = LOOKS[id]; if (!L) return; UI.look = id;
   GF.brightness = L.brightness ?? GF_DEFAULTS.brightness;
-  RG.clearGlass = L.glass === 'rich' ? 0 : 1; RG.marble = L.glass === 'marble' ? 1 : 0;
+  RG.clearGlass = L.glass === 'rich' || L.glass === 'metal' ? 0 : 1; RG.marble = L.glass === 'marble' ? 1 : 0; S.metal = L.glass === 'metal';
   if (L.clearStyle) RG.clearStyle = L.clearStyle; RG.headFromTop = L.headFromTop ?? RG_DEFAULTS.headFromTop;
   RG.lightShade = L.lightShade ?? 0; RG.formShade = L.formShade ?? RG_DEFAULTS.formShade;
   setFloor(L.floor); S.cast = 'orbs'; UI.cast = S.cast;
   if (UI.version !== L.preset) { UI.version = L.preset; applyPreset(L.preset); }
   setTheme('gradient'); syncGlassUI(); refreshGradientDials();
 }
-const syncGlassUI = () => { UI.glass = RG.marble > 0 ? 'marble' : RG.clearGlass > 0 ? 'clear' : 'rich'; gui.controllersRecursive().forEach(c => c.updateDisplay()); };
+const syncGlassUI = () => { UI.glass = S.metal ? 'metal' : RG.marble > 0 ? 'marble' : RG.clearGlass > 0 ? 'clear' : 'rich'; gui.controllersRecursive().forEach(c => c.updateDisplay()); };
 UI.look = '';
 gui.add(UI, 'look', Object.fromEntries([['(pick a saved look)', ''], ...Object.entries(LOOKS).map(([id, L]) => [L.label, id])])).name('Saved looks').onChange(applyLook);
-UI.glass = RG.marble > 0 ? 'marble' : RG.clearGlass > 0 ? 'clear' : 'rich';
-const glassCtl = gui.add(UI, 'glass', { 'Rich gradient (healthier)': 'rich', 'Clear glass end': 'clear', 'Glass marble (orbs)': 'marble' }).name('Gradient glass')
-  .onChange(v => { const was = RG.marble; RG.clearGlass = v === 'rich' ? 0 : 1; RG.marble = v === 'marble' ? 1 : 0;
-    fRG.controllersRecursive().forEach(c => c.updateDisplay()); refreshGradientDials(); if (was !== RG.marble) redress(); });
+UI.glass = S.metal ? 'metal' : RG.marble > 0 ? 'marble' : RG.clearGlass > 0 ? 'clear' : 'rich';
+const glassCtl = gui.add(UI, 'glass', { 'Rich gradient (healthier)': 'rich', 'Clear glass end': 'clear', 'Glass marble (orbs)': 'marble', 'Chrome pellets (orbs)': 'metal' }).name('Gradient glass')
+  .onChange(v => { const was = RG.marble, wasM = S.metal; RG.clearGlass = v === 'rich' || v === 'metal' ? 0 : 1; RG.marble = v === 'marble' ? 1 : 0; S.metal = v === 'metal';
+    fRG.controllersRecursive().forEach(c => c.updateDisplay()); refreshGradientDials(); if (was !== RG.marble || wasM !== S.metal) { redress(); applyGradientStudio(); } });
 gui.add(RG, 'flipHead').name('Flip head gradient').onChange(() => { refreshGradientDials(); gui.controllersRecursive().forEach(c => c.updateDisplay()); });
 gui.add(RG, 'cleanFade').name('Clean fade to clear (no grey band)').onChange(refreshGradientDials);
 gui.add(RG, 'flipBody').name('Flip body gradient').onChange(() => { refreshGradientDials(); gui.controllersRecursive().forEach(c => c.updateDisplay()); });
@@ -1424,6 +1448,19 @@ for (const key of CONE_KEYS) fRG.add(RG.palette, key, Object.fromEntries(Object.
 fRG.add(RG, 'breathing').name('slow drift (breathing)');
 fRG.add(RG, 'eyeLevel', 0, 1, 0.05).name('eye-level gradient');
 fRG.add({ reset() { const d = structuredClone(RG_DEFAULTS); Object.assign(RG.palette, d.palette); delete d.palette; Object.assign(RG, d); syncGlassUI(); redress(); } }, 'reset').name('reset gradient dials');
+// ---------- Chrome (v10): the metal and the spotlight stage ----------
+const fMT = gui.addFolder('Chrome stage (v10)').close();
+fMT.add(MT, 'tint', 0, 1, 0.01).name('colour in the metal').onChange(() => refreshMetal());
+fMT.add(MT, 'roughness', 0, 0.5, 0.005).name('roughness (0 = mirror)').onChange(() => refreshMetal());
+fMT.add(MT, 'reflect', 0, 2.5, 0.02).name('reflection strength').onChange(() => refreshMetal());
+fMT.add(MT, 'softbox', 1, 20, 0.5).name('spotlight in the metal').onChange(() => refreshMetal(mainR));
+fMT.add(MT, 'pool', 0, 2.5, 0.02).name('light pool on floor');
+fMT.add(MT, 'poolSize', 0.3, 3, 0.02).name('light pool size');
+fMT.add(MT, 'bounce', 0, 1.5, 0.02).name('colour bounce on floor');
+fMT.add(MT, 'vignette', 0, 1, 0.02).name('edge falloff');
+fMT.addColor(MT, 'stage').name('stage colour').onChange(applyGradientStudio);
+fMT.add(MT_BLOOM, 'strength', 0, 1.5, 0.02).name('glint bloom').onChange(applyGradientStudio);
+fMT.add({ reset() { Object.assign(MT, MT_DEFAULTS); fMT.controllersRecursive().forEach(c => c.updateDisplay()); refreshMetal(mainR); applyGradientStudio(); } }, 'reset').name('reset chrome dials');
 // ---------- Glass: every glass property of the gradient guys in one panel ----------
 const fGL = gui.addFolder('Glass (gradient guys)');
 fGL.add(RG, 'clearStyle', { 'v5 · white > colour > deep > clear': 'whiteEnd', 'v6 · deep > colour > light > clear': 'reordered', 'v7 · same, one long even fade': 'gradual', 'v9 · two tone + a little clear': 'twoTone', 'v9.1 · clean two tone, no clear': 'twoToneSolid' }).name('clear glass style').onChange(refreshGradientDials);
