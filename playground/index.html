@@ -1381,13 +1381,14 @@ const LOOKS = {
   v7: { label: 'v7 · Clear glass, gradual fade', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'gradual', headFromTop: false },
   v8: { label: 'v8 · Glass marble, head colour from top', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'marble', clearStyle: 'gradual', headFromTop: true },
   v9: { label: 'v9 · Two tone (palette) + a little clear', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'twoTone', headFromTop: true },
+  v91: { label: 'v9.1 · Clean two tone, no clear', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'twoToneSolid', headFromTop: true, lightShade: 1, formShade: 0.6 },
 };
 function applyLook(id) {
   const L = LOOKS[id]; if (!L) return; UI.look = id;
   GF.brightness = L.brightness ?? GF_DEFAULTS.brightness;
   RG.clearGlass = L.glass === 'rich' ? 0 : 1; RG.marble = L.glass === 'marble' ? 1 : 0;
   if (L.clearStyle) RG.clearStyle = L.clearStyle; RG.headFromTop = L.headFromTop ?? RG_DEFAULTS.headFromTop;
-  RG.lightShade = L.lightShade ?? 0;
+  RG.lightShade = L.lightShade ?? 0; RG.formShade = L.formShade ?? RG_DEFAULTS.formShade;
   setFloor(L.floor); S.cast = 'orbs'; UI.cast = S.cast;
   if (UI.version !== L.preset) { UI.version = L.preset; applyPreset(L.preset); }
   setTheme('gradient'); syncGlassUI(); refreshGradientDials();
@@ -1425,7 +1426,8 @@ fRG.add(RG, 'eyeLevel', 0, 1, 0.05).name('eye-level gradient');
 fRG.add({ reset() { const d = structuredClone(RG_DEFAULTS); Object.assign(RG.palette, d.palette); delete d.palette; Object.assign(RG, d); syncGlassUI(); redress(); } }, 'reset').name('reset gradient dials');
 // ---------- Glass: every glass property of the gradient guys in one panel ----------
 const fGL = gui.addFolder('Glass (gradient guys)');
-fGL.add(RG, 'clearStyle', { 'v5 · white > colour > deep > clear': 'whiteEnd', 'v6 · deep > colour > light > clear': 'reordered', 'v7 · same, one long even fade': 'gradual', 'v9 · two tone + a little clear': 'twoTone' }).name('clear glass style').onChange(refreshGradientDials);
+fGL.add(RG, 'clearStyle', { 'v5 · white > colour > deep > clear': 'whiteEnd', 'v6 · deep > colour > light > clear': 'reordered', 'v7 · same, one long even fade': 'gradual', 'v9 · two tone + a little clear': 'twoTone', 'v9.1 · clean two tone, no clear': 'twoToneSolid' }).name('clear glass style').onChange(refreshGradientDials);
+fGL.add(RG, 'solidLift', 0, 0.6, 0.01).name('v9.1 · lighten the ends').onChange(refreshGradientDials);
 fGL.add(RG, 'twoToneClear', 0, 1, 0.02).name('v9 · clear at the end').onChange(refreshGradientDials);
 fGL.add(RG, 'twoToneClearStart', 0, 0.95, 0.01).name('v9 · clear starts at').onChange(refreshGradientDials);
 for (const key of CONE_KEYS) fGL.add(RG.secondTone, key, Object.fromEntries(Object.entries(GRADIENT_PALETTES).map(([id, p]) => [p.label, id]))).name('v9 · ' + key + ' guy second tone').onChange(refreshGradientDials);

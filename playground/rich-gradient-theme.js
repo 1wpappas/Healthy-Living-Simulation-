@@ -30,8 +30,10 @@ export const G = {
   clearGlass: 0,                         // 0 = healthier's look (white -> colour -> deep tone); 1 = the far end turns to clear glass
   lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear
   // 'twoTone' (v9): each guy fades from its own colour into a second palette colour, with a little clear at the very end
+  // 'twoToneSolid' (v9.1): the same two colours with no clear, and none of healthier's darkening, so the blend stays clean
   secondTone: { green: 'blue', red: 'orange', orange: 'pink', blue: 'green', mint: 'pink' },
   twoToneClear: 0.6, twoToneClearStart: 0.72,
+  solidLift: 0.25,                       // v9.1: how far the two ends lighten toward each colour's pale tone
   clearStyle: 'gradual',                 // which clear glass you made: 'whiteEnd' (v5: white -> colour -> deep -> clear), 'reordered' (v6: deep -> colour -> light -> clear), 'gradual' (v7: the same, one long even fade)
   headFromTop: true,
   flipHead: false, flipBody: false,
@@ -63,16 +65,22 @@ export const clearShapeUniform = clearShape;
 export const clearFadeGLSL = (dm) => `(uClearShape.y > 0.5 ? smoothstep(uClearShape.x, 1.0, ${dm}) : ${dm})`;
 const lightShade = { value: new THREE.Vector4() }, keyView = { value: new THREE.Vector3() };   // (amount, rim, inner, highlight) + key light in view space
 const formShadeU = { value: 0 }, cleanFadeU = { value: 1 };
-const headFlip = { value: 1 }, bodyFlip = { value: 1 };
+const headFlip = { value: 1 }, bodyFlip = { value: 1 }, twoTone = { value: 0 };
+export const twoToneUniform = twoTone;
 export const bodyFlipUniform = bodyFlip;            // -1 turns the head's gradient upside down (colour from the top)
 export const headFlipUniform = headFlip;
 export const clearOn = () => G.clearGlass > 0 || G.marble > 0;
 // Head flip: healthier paints the head along world up; this lets the axis point down instead. Shared by the guys and the floor.
 export function patchHeadFlip(fs) {
   const a = '    axis = vec3(0.0, 1.0, 0.0);', b = 'PatternSample evalRichGradientLower(', c = '  float gradCoord = dot(sampleDir, axis);';
-  if (!fs.includes(a) || !fs.includes(b) || !fs.includes(c)) throw new Error('rich gradient: healthier shader changed (gradient axis)');
-  return fs.replace(b, 'uniform float uHeadFlip;\nuniform float uBodyFlip;\n' + b).replace(a, '    axis = vec3(0.0, uHeadFlip, 0.0);')
-    .replace(c, '  float gradCoord = dot(sampleDir, axis) * (isHead ? 1.0 : uBodyFlip);');
+  const d = '  col = mix(col, richCol, jewelBell * clamp(chromaRichness, 0.0, 1.0));', e = '  float grad = mix(1.08, 0.87, smoothstep(0.0, 1.0, t));';
+  if (![a, b, c, d, e].every(x => fs.includes(x))) throw new Error('rich gradient: healthier shader changed (gradient axis)');
+  return fs.replace(b, 'uniform float uHeadFlip;\nuniform float uBodyFlip;\nuniform float uTwoTone;\n' + b).replace(a, '    axis = vec3(0.0, uHeadFlip, 0.0);')
+    .replace(c, '  float gradCoord = dot(sampleDir, axis) * (isHead ? 1.0 : uBodyFlip);')
+    // two tone (v9.1): healthier deepens the middle (jewel chroma) and darkens / dims the top (crown falloff, lower
+    // transmission, dark-end mask). Built for one hue going light -> dark; across two hues it reads as mud. Switch those off.
+    .replace(d, '  col = mix(col, richCol, jewelBell * clamp(chromaRichness, 0.0, 1.0) * (1.0 - uTwoTone));')
+    .replace(e, e + '\n  if (uTwoTone > 0.5) { grad = 1.0; tr = 1.0; dMask = 0.0; }');
 }
 const viewTilt = { value: new THREE.Matrix3() }, qTilt = new THREE.Quaternion(), qId = new THREE.Quaternion(), vD = new THREE.Vector3(), vH = new THREE.Vector3(), m4 = new THREE.Matrix4();
 let renderer = null, envTarget = null, peerState = null, patternTime = 0, lastTick = 0;
@@ -112,9 +120,9 @@ function applyDials(h) {
   const slot = Math.max(0, LINEUP.indexOf(G.palette[h.key]));
   u.uPatternSeed.value = slot + 1 + (h.isHead ? 0.37 : 0);
   h.material.clearcoat = marble ? 0.001 : Math.max(0.001, G.glassGloss);   // marble: the shell carries the gloss (never 0: the clear-glass fade lives in the clearcoat branch)
-  clearGlass.value = G.marble > 0 ? 1 : G.clearStyle === 'twoTone' ? G.clearGlass * G.twoToneClear : G.clearGlass; h.material.transparent = clearOn();
+  clearGlass.value = G.marble > 0 ? 1 : G.clearStyle === 'twoToneSolid' ? 0 : G.clearStyle === 'twoTone' ? G.clearGlass * G.twoToneClear : G.clearGlass; h.material.transparent = clearOn();
   headFlip.value = (clearOn() && G.headFromTop ? -1 : 1) * (G.flipHead ? -1 : 1);
-  bodyFlip.value = G.flipBody ? -1 : 1; cleanFadeU.value = G.cleanFade ? 1 : 0;
+  bodyFlip.value = G.flipBody ? -1 : 1; twoTone.value = clearOn() && G.marble <= 0 && G.clearStyle === 'twoToneSolid' ? 1 : 0; cleanFadeU.value = G.cleanFade ? 1 : 0;
   lightShade.value.set(G.lightShade, G.rimByLight, G.innerLight, G.highlight); formShadeU.value = G.formShade;
   { const a = G.lightAngle * Math.PI / 180; keyView.value.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0.55).normalize(); }
   h.uTintA.value.set(P.band1); h.uTintB.value.set(P.band2);
@@ -128,11 +136,16 @@ const tone = new THREE.Color(), toneB = new THREE.Color();
 // Clear glass wants one long, even fade (Will: 'such a harsh line'), so it swaps healthier's eased, piecewise stops for a
 // straight ease and the fully smooth Bezier blend of the four stops (midpointBlend 1), spread over the whole sphere.
 export function gradientCurve() {
-  if (!clearOn() || (G.marble <= 0 && G.clearStyle !== 'gradual')) return [G.ease, [G.stop1, G.stop2, G.midpointBlend, G.chromaRichness]];
+  if (!clearOn() || (G.marble <= 0 && G.clearStyle !== 'gradual' && G.clearStyle !== 'twoToneSolid')) return [G.ease, [G.stop1, G.stop2, G.midpointBlend, G.chromaRichness]];
   return [[0.33, 0.33, 0.67, 0.67], [0.22, 0.62, 1.0, G.chromaRichness]];
 }
 export function gradientStops(P, key) {
   if (!clearOn() || (G.marble <= 0 && G.clearStyle === 'whiteEnd')) return P;
+  if (G.marble <= 0 && G.clearStyle === 'twoToneSolid') {   // own colour (a touch lighter) -> own colour -> second colour -> second colour, lighter
+    const Q = LAMP_PALETTES[G.secondTone[key]] || P;
+    return { base: tone.set(P.band1).lerp(toneB.set(P.base), G.solidLift).clone(), band1: new THREE.Color(P.band1), band2: new THREE.Color(Q.band1),
+      band3: tone.set(Q.band1).lerp(toneB.set(Q.base), G.solidLift * 1.6).clone() };
+  }
   if (G.marble <= 0 && G.clearStyle === 'twoTone') {   // own deep tone -> own colour -> second colour -> second colour's light tone (-> a little clear)
     const Q = LAMP_PALETTES[G.secondTone[key]] || P;
     tone.set(Q.base).lerp(toneB.set(Q.band1), G.lightTone);
@@ -151,7 +164,7 @@ export function gradientMaterial(key, isHead, center, scale, stencil, opts = {})
   const h = createDippingMaterial(LAMP_PALETTES[G.palette[key]] || LAMP_PALETTES.green, envMap(), peerState, 99, { isHead });
   h.key = key; h.isHead = isHead; h.marbleCapable = Boolean(opts.marble); h.uMarble = { value: 0 };
   h.uTintA = { value: new THREE.Color() }; h.uTintB = { value: new THREE.Color() };
-  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uBodyFlip: bodyFlip, uCleanFade: cleanFadeU, uMarble: h.uMarble,
+  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uBodyFlip: bodyFlip, uTwoTone: twoTone, uCleanFade: cleanFadeU, uMarble: h.uMarble,
     uLightShade: lightShade, uKeyView: keyView, uFormShade: formShadeU, uTintA: h.uTintA, uTintB: h.uTintB };
   // Clear glass: the colour (pattern + diffuse) fades out with healthier's own 'dark end' weight (ps.darkMask) while the
   // glass reflections stay, and the surface turns see-through there. Premultiplied blend: out = rgb + behind * (1 - a).
