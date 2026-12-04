@@ -1398,6 +1398,8 @@ UI.glass = RG.marble > 0 ? 'marble' : RG.clearGlass > 0 ? 'clear' : 'rich';
 const glassCtl = gui.add(UI, 'glass', { 'Rich gradient (healthier)': 'rich', 'Clear glass end': 'clear', 'Glass marble (orbs)': 'marble' }).name('Gradient glass')
   .onChange(v => { const was = RG.marble; RG.clearGlass = v === 'rich' ? 0 : 1; RG.marble = v === 'marble' ? 1 : 0;
     fRG.controllersRecursive().forEach(c => c.updateDisplay()); refreshGradientDials(); if (was !== RG.marble) redress(); });
+gui.add(RG, 'flipHead').name('Flip head gradient').onChange(() => { refreshGradientDials(); gui.controllersRecursive().forEach(c => c.updateDisplay()); });
+gui.add(RG, 'flipBody').name('Flip body gradient').onChange(() => { refreshGradientDials(); gui.controllersRecursive().forEach(c => c.updateDisplay()); });
 const fGF = gui.addFolder('Glass floor').close();
 fGF.add(GF, 'surface', FLOOR_SURFACES).name('surface');
 fGF.add(GF, 'brightness', 0.8, 1.5, 0.01).name('floor brightness');
@@ -1425,6 +1427,8 @@ fGL.add(RG, 'clearStyle', { 'v5 · white > colour > deep > clear': 'whiteEnd', '
 fGL.add(RG, 'clearGlass', 0, 1, 0.02).name('clear amount').onChange(v => { if (!(v > 0) && RG.marble) { RG.marble = 0; redress(); } syncGlassUI(); refreshGradientDials(); });
 fGL.add(RG, 'lightTone', 0, 1, 0.02).name('light tone (toward colour)').onChange(refreshGradientDials);
 fGL.add(RG, 'headFromTop').name('head colour from the top').onChange(refreshGradientDials);
+fGL.add(RG, 'flipHead').name('flip head gradient').onChange(refreshGradientDials);
+fGL.add(RG, 'flipBody').name('flip body gradient').onChange(refreshGradientDials);
 fGL.add(RG, 'glassGloss', 0, 1, 0.02).name('surface gloss').onChange(refreshGradientDials);
 fGL.add(RG, 'glow', 0.35, 1.9, 0.02).name('inner glow').onChange(refreshGradientDials);
 fGL.add(RG, 'lightShade', 0, 1, 0.02).name('v5.1 · light reaction').onChange(refreshGradientDials);
@@ -1439,7 +1443,7 @@ fGL.add(RG, 'marbleCore', 0.6, 1, 0.01).name('marble · core size').onChange(red
 fGL.add(RG, 'marbleSwirl', 0, 4, 0.05).name('marble · swirl').onChange(refreshGradientDials);
 fGL.add(RG, 'marbleRipple', 0, 6, 0.1).name('marble · ripple').onChange(refreshGradientDials);
 fGL.add(RG, 'marbleTilt', 0, 1.2, 0.02).name('marble · band lean').onChange(refreshGradientDials);
-fGL.add({ reset() { ['clearStyle', 'lightTone', 'headFromTop', 'lightShade', 'lightAngle', 'rimByLight', 'innerLight', 'highlight', 'formShade', 'glassGloss', 'glow', 'marbleShine', 'marbleHaze', 'marbleCore', 'marbleSwirl', 'marbleRipple', 'marbleTilt'].forEach(k => RG[k] = RG_DEFAULTS[k]); syncGlassUI(); redress(); } }, 'reset').name('reset glass dials');
+fGL.add({ reset() { ['clearStyle', 'lightTone', 'headFromTop', 'flipHead', 'flipBody', 'lightShade', 'lightAngle', 'rimByLight', 'innerLight', 'highlight', 'formShade', 'glassGloss', 'glow', 'marbleShine', 'marbleHaze', 'marbleCore', 'marbleSwirl', 'marbleRipple', 'marbleTilt'].forEach(k => RG[k] = RG_DEFAULTS[k]); syncGlassUI(); redress(); } }, 'reset').name('reset glass dials');
 const fM = gui.addFolder('Rhythm');
 fM.add(S, 'tempo', 0.2, 3, 0.05).name('world tempo');
 const fT = gui.addFolder('Trails + phrases');

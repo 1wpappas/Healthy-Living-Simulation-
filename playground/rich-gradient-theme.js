@@ -31,6 +31,7 @@ export const G = {
   lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear
   clearStyle: 'gradual',                 // which clear glass you made: 'whiteEnd' (v5: white -> colour -> deep -> clear), 'reordered' (v6: deep -> colour -> light -> clear), 'gradual' (v7: the same, one long even fade)
   headFromTop: true,
+  flipHead: false, flipBody: false,      // Will: switches to turn the head / body gradient the other way up, in every look
   // v5.1 light reaction (0 = off, so v5-v8 stay exactly as they were). Will: the clear side had one even ring all round,
   // which read flat. These make the glass answer a key light instead: the rim thins where it faces the light and
   // thickens/tints away from it, light pools inside the glass opposite the key (as a real glass ball focuses it),
@@ -56,14 +57,16 @@ export const clearShapeUniform = clearShape;
 export const clearFadeGLSL = (dm) => `(uClearShape.y > 0.5 ? smoothstep(uClearShape.x, 1.0, ${dm}) : ${dm})`;
 const lightShade = { value: new THREE.Vector4() }, keyView = { value: new THREE.Vector3() };   // (amount, rim, inner, highlight) + key light in view space
 const formShadeU = { value: 0 };
-const headFlip = { value: 1 };            // -1 turns the head's gradient upside down (colour from the top)
+const headFlip = { value: 1 }, bodyFlip = { value: 1 };
+export const bodyFlipUniform = bodyFlip;            // -1 turns the head's gradient upside down (colour from the top)
 export const headFlipUniform = headFlip;
 export const clearOn = () => G.clearGlass > 0 || G.marble > 0;
 // Head flip: healthier paints the head along world up; this lets the axis point down instead. Shared by the guys and the floor.
 export function patchHeadFlip(fs) {
-  const a = '    axis = vec3(0.0, 1.0, 0.0);', b = 'PatternSample evalRichGradientLower(';
-  if (!fs.includes(a) || !fs.includes(b)) throw new Error('rich gradient: healthier shader changed (head axis)');
-  return fs.replace(b, 'uniform float uHeadFlip;\n' + b).replace(a, '    axis = vec3(0.0, uHeadFlip, 0.0);');
+  const a = '    axis = vec3(0.0, 1.0, 0.0);', b = 'PatternSample evalRichGradientLower(', c = '  float gradCoord = dot(sampleDir, axis);';
+  if (!fs.includes(a) || !fs.includes(b) || !fs.includes(c)) throw new Error('rich gradient: healthier shader changed (gradient axis)');
+  return fs.replace(b, 'uniform float uHeadFlip;\nuniform float uBodyFlip;\n' + b).replace(a, '    axis = vec3(0.0, uHeadFlip, 0.0);')
+    .replace(c, '  float gradCoord = dot(sampleDir, axis) * (isHead ? 1.0 : uBodyFlip);');
 }
 const viewTilt = { value: new THREE.Matrix3() }, qTilt = new THREE.Quaternion(), qId = new THREE.Quaternion(), vD = new THREE.Vector3(), vH = new THREE.Vector3(), m4 = new THREE.Matrix4();
 let renderer = null, envTarget = null, peerState = null, patternTime = 0, lastTick = 0;
@@ -104,7 +107,8 @@ function applyDials(h) {
   u.uPatternSeed.value = slot + 1 + (h.isHead ? 0.37 : 0);
   h.material.clearcoat = marble ? 0.001 : Math.max(0.001, G.glassGloss);   // marble: the shell carries the gloss (never 0: the clear-glass fade lives in the clearcoat branch)
   clearGlass.value = G.marble > 0 ? 1 : G.clearGlass; h.material.transparent = clearOn();
-  headFlip.value = clearOn() && G.headFromTop ? -1 : 1;
+  headFlip.value = (clearOn() && G.headFromTop ? -1 : 1) * (G.flipHead ? -1 : 1);
+  bodyFlip.value = G.flipBody ? -1 : 1;
   lightShade.value.set(G.lightShade, G.rimByLight, G.innerLight, G.highlight); formShadeU.value = G.formShade;
   { const a = G.lightAngle * Math.PI / 180; keyView.value.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0.55).normalize(); }
   h.uTintA.value.set(P.band1); h.uTintB.value.set(P.band2);
@@ -136,7 +140,7 @@ export function gradientMaterial(key, isHead, center, scale, stencil, opts = {})
   const h = createDippingMaterial(LAMP_PALETTES[G.palette[key]] || LAMP_PALETTES.green, envMap(), peerState, 99, { isHead });
   h.key = key; h.isHead = isHead; h.marbleCapable = Boolean(opts.marble); h.uMarble = { value: 0 };
   h.uTintA = { value: new THREE.Color() }; h.uTintB = { value: new THREE.Color() };
-  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uMarble: h.uMarble,
+  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uBodyFlip: bodyFlip, uMarble: h.uMarble,
     uLightShade: lightShade, uKeyView: keyView, uFormShade: formShadeU, uTintA: h.uTintA, uTintB: h.uTintB };
   // Clear glass: the colour (pattern + diffuse) fades out with healthier's own 'dark end' weight (ps.darkMask) while the
   // glass reflections stay, and the surface turns see-through there. Premultiplied blend: out = rgb + behind * (1 - a).

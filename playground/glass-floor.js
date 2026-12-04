@@ -11,7 +11,7 @@
 //   4. With the orthographic world camera, the view ray is the camera's direction rather than from its position.
 import * as THREE from 'three';
 import { createStageSystem, createPeerReflectionState, floorSurfaceToIndex, patternModeToIndex, LAMP_PALETTES } from './vendor/healthier-rich-gradient.js';
-import { G, NEUTRAL_GLSL, gradientState, clearGlassUniform, gradientStops, gradientCurve, patchHeadFlip, headFlipUniform, clearShapeUniform, clearFadeGLSL } from './rich-gradient-theme.js';
+import { G, NEUTRAL_GLSL, gradientState, clearGlassUniform, gradientStops, gradientCurve, patchHeadFlip, headFlipUniform, bodyFlipUniform, clearShapeUniform, clearFadeGLSL } from './rich-gradient-theme.js';
 
 export const MAX_GUYS = 24;
 const N = MAX_GUYS, N2 = MAX_GUYS * 2;
@@ -57,7 +57,7 @@ export function createGlassFloor(scene) {
   const m = stage.openFloor.material;
   let fs = m.fragmentShader;
   const swap = (a, b) => { if (!fs.includes(a)) throw new Error('glass floor: healthier shader changed, missing ' + a); fs = fs.split(a).join(b); };
-  fs = patchHeadFlip(fs); u.uHeadFlip = headFlipUniform;
+  fs = patchHeadFlip(fs); u.uHeadFlip = headFlipUniform; u.uBodyFlip = bodyFlipUniform;
   swap('#define MAX_PEER_SPHERES 10', `#define MAX_PEER_SPHERES ${N2}`);
   swap('[10];', `[${N2}];`); swap('uPeerLightColors[5];', `uPeerLightColors[${N}];`);
   swap('for (int i = 0; i < 5; i++)', `for (int i = 0; i < ${N}; i++)`); swap('hitIsHead = i >= 5;', `hitIsHead = i >= ${N};`);

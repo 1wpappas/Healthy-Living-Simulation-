@@ -262,3 +262,4 @@ Concept and art direction by Will. Inspired by [murmur.living](https://murmur.li
   face-on, reflective at the edge), the rim thins and brightens toward the key light and deepens with the guy's colour away
   from it, light pools inside the far side of the glass, a crisp key highlight + soft sheen, and soft form shading on the colour.
   Key light angle is a dial. Off (0) in every other look, so they stay as they were.
+- **Flip head gradient / Flip body gradient** (top of the controls, also in the Glass panel): turn either gradient the other way up, in every look.
