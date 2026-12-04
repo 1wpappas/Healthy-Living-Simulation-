@@ -31,6 +31,9 @@ export const G = {
   lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear
   // 'twoTone' (v9): each guy fades from its own colour into a second palette colour, with a little clear at the very end
   // 'twoToneSolid' (v9.1): the same two colours with no clear, and none of healthier's darkening, so the blend stays clean
+  // 'triTone' (v11, from Will's ref): flat three-colour gradients, top -> middle -> bottom on the body, the head the other way up
+  triTone: { green: 'lime', red: 'sunset', orange: 'peach', blue: 'aqua', mint: 'violet' },
+  triBlend: 0.4,                         // 0 = three straight bands meeting at the middle colour, 1 = one smooth curve through it
   secondTone: { green: 'blue', red: 'orange', orange: 'pink', blue: 'green', mint: 'pink' },
   twoToneClear: 0.6, twoToneClearStart: 0.72,
   solidLift: 0.25,                       // v9.1: how far the two ends lighten toward each colour's pale tone
@@ -65,6 +68,14 @@ export const clearShapeUniform = clearShape;
 export const clearFadeGLSL = (dm) => `(uClearShape.y > 0.5 ? smoothstep(uClearShape.x, 1.0, ${dm}) : ${dm})`;
 const lightShade = { value: new THREE.Vector4() }, keyView = { value: new THREE.Vector3() };   // (amount, rim, inner, highlight) + key light in view space
 const formShadeU = { value: 0 }, cleanFadeU = { value: 1 };
+// Tri-tone sets (top, middle, bottom), sampled from Will's reference; peach and violet extend it for the other two guys
+export const TRI_TONES = {
+  aqua:   { label: 'Aqua → blue',     top: '#46eede', mid: '#2b9bf1', bot: '#0a35e8' },
+  sunset: { label: 'Sunset',          top: '#f4bb39', mid: '#f1421b', bot: '#ef1b5f' },
+  lime:   { label: 'Cyan → lime',     top: '#3cede9', mid: '#77f578', bot: '#d9f62f' },
+  peach:  { label: 'Peach',           top: '#ffd86b', mid: '#ff7a4d', bot: '#ff3d8b' },
+  violet: { label: 'Ice → violet',    top: '#7cf0ff', mid: '#8a7bff', bot: '#c93dff' },
+};
 const headFlip = { value: 1 }, bodyFlip = { value: 1 }, twoTone = { value: 0 };
 export const twoToneUniform = twoTone;
 export const bodyFlipUniform = bodyFlip;            // -1 turns the head's gradient upside down (colour from the top)
@@ -120,9 +131,9 @@ function applyDials(h) {
   const slot = Math.max(0, LINEUP.indexOf(G.palette[h.key]));
   u.uPatternSeed.value = slot + 1 + (h.isHead ? 0.37 : 0);
   h.material.clearcoat = marble ? 0.001 : Math.max(0.001, G.glassGloss);   // marble: the shell carries the gloss (never 0: the clear-glass fade lives in the clearcoat branch)
-  clearGlass.value = G.marble > 0 ? 1 : G.clearStyle === 'twoToneSolid' ? 0 : G.clearStyle === 'twoTone' ? G.clearGlass * G.twoToneClear : G.clearGlass; h.material.transparent = clearOn();
+  clearGlass.value = G.marble > 0 ? 1 : G.clearStyle === 'twoToneSolid' || G.clearStyle === 'triTone' ? 0 : G.clearStyle === 'twoTone' ? G.clearGlass * G.twoToneClear : G.clearGlass; h.material.transparent = clearOn();
   headFlip.value = (clearOn() && G.headFromTop ? -1 : 1) * (G.flipHead ? -1 : 1);
-  bodyFlip.value = G.flipBody ? -1 : 1; twoTone.value = clearOn() && G.marble <= 0 && G.clearStyle === 'twoToneSolid' ? 1 : 0; cleanFadeU.value = G.cleanFade ? 1 : 0;
+  bodyFlip.value = G.flipBody ? -1 : 1; twoTone.value = clearOn() && G.marble <= 0 && (G.clearStyle === 'twoToneSolid' || G.clearStyle === 'triTone') ? 1 : 0; cleanFadeU.value = G.cleanFade ? 1 : 0;
   lightShade.value.set(G.lightShade, G.rimByLight, G.innerLight, G.highlight); formShadeU.value = G.formShade;
   { const a = G.lightAngle * Math.PI / 180; keyView.value.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0.55).normalize(); }
   h.uTintA.value.set(P.band1); h.uTintB.value.set(P.band2);
@@ -136,11 +147,16 @@ const tone = new THREE.Color(), toneB = new THREE.Color();
 // Clear glass wants one long, even fade (Will: 'such a harsh line'), so it swaps healthier's eased, piecewise stops for a
 // straight ease and the fully smooth Bezier blend of the four stops (midpointBlend 1), spread over the whole sphere.
 export function gradientCurve() {
+  if (clearOn() && G.marble <= 0 && G.clearStyle === 'triTone') return [[0.33, 0.33, 0.67, 0.67], [0.47, 0.53, G.triBlend, 0]];
   if (!clearOn() || (G.marble <= 0 && G.clearStyle !== 'gradual' && G.clearStyle !== 'twoToneSolid')) return [G.ease, [G.stop1, G.stop2, G.midpointBlend, G.chromaRichness]];
   return [[0.33, 0.33, 0.67, 0.67], [0.22, 0.62, 1.0, G.chromaRichness]];
 }
 export function gradientStops(P, key) {
   if (!clearOn() || (G.marble <= 0 && G.clearStyle === 'whiteEnd')) return P;
+  if (G.marble <= 0 && G.clearStyle === 'triTone') {   // bottom -> middle -> middle -> top (t runs up the body)
+    const T = TRI_TONES[G.triTone[key]] || TRI_TONES.aqua, mid = new THREE.Color(T.mid);
+    return { base: new THREE.Color(T.bot), band1: mid, band2: mid.clone(), band3: new THREE.Color(T.top) };
+  }
   if (G.marble <= 0 && G.clearStyle === 'twoToneSolid') {   // own colour (a touch lighter) -> own colour -> second colour -> second colour, lighter
     const Q = LAMP_PALETTES[G.secondTone[key]] || P;
     return { base: tone.set(P.band1).lerp(toneB.set(P.base), G.solidLift).clone(), band1: new THREE.Color(P.band1), band2: new THREE.Color(Q.band1),

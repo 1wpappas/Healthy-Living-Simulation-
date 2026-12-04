@@ -132,7 +132,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { placePhraseLabel } from './composer-label-layout.mjs';
-import { G as RG, G_DEFAULTS as RG_DEFAULTS, GRADIENT_PALETTES, initRichGradient, gradientMaterial, eyeColor, refreshGradientDials, tickRichGradient, setGradientBackground, marbleShell } from './rich-gradient-theme.js';
+import { G as RG, G_DEFAULTS as RG_DEFAULTS, GRADIENT_PALETTES, TRI_TONES, initRichGradient, gradientMaterial, eyeColor, refreshGradientDials, tickRichGradient, setGradientBackground, marbleShell } from './rich-gradient-theme.js';
 import { MT, MT_DEFAULTS, metalMaterial, refreshMetal, createSpotFloor, syncSpotFloor } from './metal-spot.js';
 import { GF, GF_DEFAULTS, FLOOR_SURFACES, DARK_STUDIOS, LIGHT_STUDIO, HEALTHIER_BLOOM, createGlassFloor, syncGlassFloor, markGlass } from './glass-floor.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
@@ -1406,6 +1406,7 @@ const LOOKS = {
   v9: { label: 'v9 · Two tone (palette) + a little clear', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'twoTone', headFromTop: true },
   v91: { label: 'v9.1 · Clean two tone, no clear', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'twoToneSolid', headFromTop: true, lightShade: 1, formShade: 0.6 },
   v10: { label: 'v10 · Chrome pellets on a spotlight stage', floor: 'plain', brightness: 1.2, preset: 'sketch', glass: 'metal' },
+  v11: { label: 'v11 · Tri tone, v5.1 glass light, white floor', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'triTone', headFromTop: true, lightShade: 1, formShade: 0.45 },
 };
 function applyLook(id) {
   const L = LOOKS[id]; if (!L) return; UI.look = id;
@@ -1463,7 +1464,9 @@ fMT.add(MT_BLOOM, 'strength', 0, 1.5, 0.02).name('glint bloom').onChange(applyGr
 fMT.add({ reset() { Object.assign(MT, MT_DEFAULTS); fMT.controllersRecursive().forEach(c => c.updateDisplay()); refreshMetal(mainR); applyGradientStudio(); } }, 'reset').name('reset chrome dials');
 // ---------- Glass: every glass property of the gradient guys in one panel ----------
 const fGL = gui.addFolder('Glass (gradient guys)');
-fGL.add(RG, 'clearStyle', { 'v5 · white > colour > deep > clear': 'whiteEnd', 'v6 · deep > colour > light > clear': 'reordered', 'v7 · same, one long even fade': 'gradual', 'v9 · two tone + a little clear': 'twoTone', 'v9.1 · clean two tone, no clear': 'twoToneSolid' }).name('clear glass style').onChange(refreshGradientDials);
+fGL.add(RG, 'clearStyle', { 'v5 · white > colour > deep > clear': 'whiteEnd', 'v6 · deep > colour > light > clear': 'reordered', 'v7 · same, one long even fade': 'gradual', 'v9 · two tone + a little clear': 'twoTone', 'v9.1 · clean two tone, no clear': 'twoToneSolid', 'v11 · tri tone': 'triTone' }).name('clear glass style').onChange(refreshGradientDials);
+fGL.add(RG, 'triBlend', 0, 1, 0.02).name('v11 · tri tone smoothness').onChange(refreshGradientDials);
+for (const key of CONE_KEYS) fGL.add(RG.triTone, key, Object.fromEntries(Object.entries(TRI_TONES).map(([id, t]) => [t.label, id]))).name('v11 · ' + key + ' guy colours').onChange(refreshGradientDials);
 fGL.add(RG, 'solidLift', 0, 0.6, 0.01).name('v9.1 · lighten the ends').onChange(refreshGradientDials);
 fGL.add(RG, 'twoToneClear', 0, 1, 0.02).name('v9 · clear at the end').onChange(refreshGradientDials);
 fGL.add(RG, 'twoToneClearStart', 0, 0.95, 0.01).name('v9 · clear starts at').onChange(refreshGradientDials);
