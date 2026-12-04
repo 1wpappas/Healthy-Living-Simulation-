@@ -64,8 +64,7 @@ function applyDials(h) {
   u.uPatternMode.value = patternModeToIndex('Rich gradient');
   u.uFixedTopCap.value = 1;              // studio default
   u.uPatternFlow.value = G.breathing ? 1 : 0;
-  u.uGradientEase.value.set(...G.ease);
-  u.uGradientStops.value.set(G.stop1, G.stop2, G.midpointBlend, G.chromaRichness);
+  const [ease, stops] = gradientCurve(); u.uGradientEase.value.set(...ease); u.uGradientStops.value.set(...stops);
   u.uGradientStyle.value.set(G.crownGlow, G.gradientShift, G.headLift, G.tiltSpread);
   u.uGlow.value = G.glow; u.uContrast.value = G.contrast; u.uLayerGradient.value = G.layerGradient;
   u.uWarmth.value = G.bulbWarmth; u.uEdgeSoftness.value = G.bandSoftness;
@@ -81,6 +80,12 @@ function applyDials(h) {
 // With clear glass on, the stops are reordered so the gradient runs deep tone -> colour -> light tone -> clear
 // (Will: the white end read as fake). Same palette colours, no new ones: the light tone is the base pulled toward band1.
 const tone = new THREE.Color(), toneB = new THREE.Color();
+// Clear glass wants one long, even fade (Will: 'such a harsh line'), so it swaps healthier's eased, piecewise stops for a
+// straight ease and the fully smooth Bezier blend of the four stops (midpointBlend 1), spread over the whole sphere.
+export function gradientCurve() {
+  if (!(G.clearGlass > 0)) return [G.ease, [G.stop1, G.stop2, G.midpointBlend, G.chromaRichness]];
+  return [[0.33, 0.33, 0.67, 0.67], [0.22, 0.62, 1.0, G.chromaRichness]];
+}
 export function gradientStops(P) {
   if (!(G.clearGlass > 0)) return P;
   tone.set(P.base).lerp(toneB.set(P.band1), G.lightTone);
@@ -108,7 +113,7 @@ export function gradientMaterial(key, isHead, center, scale, stencil) {
       .replace('vDipWorldNormal = normalize(mat3(modelMatrix) * objectNormal);', 'vDipWorldNormal = normalize(uViewTilt * (mat3(modelMatrix) * objectNormal));');
     // healthier renders with NeutralToneMapping at exposure 1.04; apply it here so nothing else in the scene changes
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nfloat dipClear = 0.0;`)
-      .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * smoothstep(0.3, 1.0, ps.darkMask);   // clear only toward the far end')
+      .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * smoothstep(0.0, 1.0, ps.darkMask);   // a long, even fade into clear')
       .replace('outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(', 'outgoingLight *= 1.0 - dipClear;\n outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         gl_FragColor.rgb = rgNeutral(gl_FragColor.rgb);

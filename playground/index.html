@@ -1313,7 +1313,7 @@ function applyPreset(key) {
 // ---------- Controls ----------
 // startPreset is resolved before the GUI so the Version option controller can show it
 let startPreset = 'sketch'; try { startPreset = localStorage.getItem('lb-preset') || 'sketch'; } catch (e) {}
-if (startPreset === 'night') startPreset = 'dark';
+if (startPreset === 'night' || startPreset === 'dark') startPreset = 'sketch';   // Will: always open on the white (glass) environment; the dark version opens only when picked or linked (?preset=dark)
 if (!Object.hasOwn(PRESETS, startPreset)) startPreset = 'sketch';
 const requestedPreset = new URLSearchParams(location.search).get('preset');
 const linkedPreset = requestedPreset === 'night' ? 'dark' : requestedPreset; if (Object.hasOwn(PRESETS, linkedPreset)) startPreset = linkedPreset;
