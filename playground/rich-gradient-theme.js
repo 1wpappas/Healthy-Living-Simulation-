@@ -31,7 +31,10 @@ export const G = {
   lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear
   clearStyle: 'gradual',                 // which clear glass you made: 'whiteEnd' (v5: white -> colour -> deep -> clear), 'reordered' (v6: deep -> colour -> light -> clear), 'gradual' (v7: the same, one long even fade)
   headFromTop: true,
-  flipHead: false, flipBody: false,      // Will: switches to turn the head / body gradient the other way up, in every look
+  flipHead: false, flipBody: false,
+  cleanFade: true,                       // Will: no grey/black band where colour turns to clear. Dark tones are lifted to full brightness as they fade
+                                         // (keeping their hue), and the studio reflection on the clear part follows Fresnel instead of a flat grey wash.
+                                         // Off = the fade exactly as v5-v8 first shipped.      // Will: switches to turn the head / body gradient the other way up, in every look
   // v5.1 light reaction (0 = off, so v5-v8 stay exactly as they were). Will: the clear side had one even ring all round,
   // which read flat. These make the glass answer a key light instead: the rim thins where it faces the light and
   // thickens/tints away from it, light pools inside the glass opposite the key (as a real glass ball focuses it),
@@ -56,7 +59,7 @@ const clearShape = { value: new THREE.Vector2(0, 1) };   // x: where the fade to
 export const clearShapeUniform = clearShape;
 export const clearFadeGLSL = (dm) => `(uClearShape.y > 0.5 ? smoothstep(uClearShape.x, 1.0, ${dm}) : ${dm})`;
 const lightShade = { value: new THREE.Vector4() }, keyView = { value: new THREE.Vector3() };   // (amount, rim, inner, highlight) + key light in view space
-const formShadeU = { value: 0 };
+const formShadeU = { value: 0 }, cleanFadeU = { value: 1 };
 const headFlip = { value: 1 }, bodyFlip = { value: 1 };
 export const bodyFlipUniform = bodyFlip;            // -1 turns the head's gradient upside down (colour from the top)
 export const headFlipUniform = headFlip;
@@ -108,7 +111,7 @@ function applyDials(h) {
   h.material.clearcoat = marble ? 0.001 : Math.max(0.001, G.glassGloss);   // marble: the shell carries the gloss (never 0: the clear-glass fade lives in the clearcoat branch)
   clearGlass.value = G.marble > 0 ? 1 : G.clearGlass; h.material.transparent = clearOn();
   headFlip.value = (clearOn() && G.headFromTop ? -1 : 1) * (G.flipHead ? -1 : 1);
-  bodyFlip.value = G.flipBody ? -1 : 1;
+  bodyFlip.value = G.flipBody ? -1 : 1; cleanFadeU.value = G.cleanFade ? 1 : 0;
   lightShade.value.set(G.lightShade, G.rimByLight, G.innerLight, G.highlight); formShadeU.value = G.formShade;
   { const a = G.lightAngle * Math.PI / 180; keyView.value.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0.55).normalize(); }
   h.uTintA.value.set(P.band1); h.uTintB.value.set(P.band2);
@@ -140,7 +143,7 @@ export function gradientMaterial(key, isHead, center, scale, stencil, opts = {})
   const h = createDippingMaterial(LAMP_PALETTES[G.palette[key]] || LAMP_PALETTES.green, envMap(), peerState, 99, { isHead });
   h.key = key; h.isHead = isHead; h.marbleCapable = Boolean(opts.marble); h.uMarble = { value: 0 };
   h.uTintA = { value: new THREE.Color() }; h.uTintB = { value: new THREE.Color() };
-  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uBodyFlip: bodyFlip, uMarble: h.uMarble,
+  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uBodyFlip: bodyFlip, uCleanFade: cleanFadeU, uMarble: h.uMarble,
     uLightShade: lightShade, uKeyView: keyView, uFormShade: formShadeU, uTintA: h.uTintA, uTintB: h.uTintB };
   // Clear glass: the colour (pattern + diffuse) fades out with healthier's own 'dark end' weight (ps.darkMask) while the
   // glass reflections stay, and the surface turns see-through there. Premultiplied blend: out = rgb + behind * (1 - a).
@@ -153,13 +156,23 @@ export function gradientMaterial(key, isHead, center, scale, stencil, opts = {})
       .replace('vDipLocalPos = position;', 'vDipLocalPos = uViewTilt * ((position - uDipCenter) * uDipScale);')
       .replace('vDipWorldNormal = normalize(mat3(modelMatrix) * objectNormal);', 'vDipWorldNormal = normalize(uViewTilt * (mat3(modelMatrix) * objectNormal));');
     // healthier renders with NeutralToneMapping at exposure 1.04; apply it here so nothing else in the scene changes
-    sh.fragmentShader = patchHeadFlip(sh.fragmentShader).replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nuniform vec2 uClearShape;\nuniform float uMarble;\nuniform vec4 uLightShade;\nuniform vec3 uKeyView;\nuniform float uFormShade;\nuniform vec3 uTintA;\nuniform vec3 uTintB;\nfloat dipClear = 0.0;`)
+    sh.fragmentShader = patchHeadFlip(sh.fragmentShader).replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nuniform vec2 uClearShape;\nuniform float uMarble;\nuniform float uCleanFade;\nuniform vec4 uLightShade;\nuniform vec3 uKeyView;\nuniform float uFormShade;\nuniform vec3 uTintA;\nuniform vec3 uTintB;\nfloat dipClear = 0.0;`)
       .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * ' + clearFadeGLSL('ps.darkMask') + ';')
-      .replace('outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(', 'outgoingLight *= 1.0 - dipClear;\n outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(')
+      .replace('outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(', `{ float mx = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);   // clean fade: lift the dark tone toward full brightness as it fades, so it never reads grey
+   vec3 lifted = outgoingLight * (0.92 / max(mx, 0.02));
+   outgoingLight = mix(outgoingLight, lifted, uCleanFade * smoothstep(0.0, 0.55, dipClear) * step(mx, 0.92)); }
+ outgoingLight *= 1.0 - dipClear;
+ outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         gl_FragColor.rgb = rgNeutral(gl_FragColor.rgb);
         { float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);   // glass thickens toward the rim
           gl_FragColor.a = 1.0 - dipClear * (0.94 - 0.6 * edge);
+          if (uCleanFade > 0.0 && uLightShade.x <= 0.0) {   // clean fade: the studio reflection on the clear part follows Fresnel (clear face-on)
+            float ndvO = clamp(dot(normalize(normal), isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(vViewPosition)), 0.0, 1.0);
+            float fres = 0.15 + 0.85 * pow(1.0 - ndvO, 1.6);
+            gl_FragColor.rgb *= mix(1.0, fres, uCleanFade * dipClear * dipClear);
+            gl_FragColor.a = 1.0 - dipClear * (0.94 - 0.6 * mix(edge, pow(1.0 - ndvO, 3.0), uCleanFade));
+          }
           if (uLightShade.x > 0.0) {   // v5.1 light reaction
             // the world camera is orthographic: every pixel looks straight down -z (vViewPosition is not the view ray there)
             vec3 n = normalize(normal), v = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(vViewPosition), L = normalize(uKeyView);

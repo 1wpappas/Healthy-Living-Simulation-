@@ -263,3 +263,4 @@ Concept and art direction by Will. Inspired by [murmur.living](https://murmur.li
   from it, light pools inside the far side of the glass, a crisp key highlight + soft sheen, and soft form shading on the colour.
   Key light angle is a dial. Off (0) in every other look, so they stay as they were.
 - **Flip head gradient / Flip body gradient** (top of the controls, also in the Glass panel): turn either gradient the other way up, in every look.
+- **Clean fade to clear** (on by default): where colour fades to clear, dark tones lift to full brightness with their hue instead of passing through grey/black, and the clear part's studio reflection follows Fresnel. Switch it off to see v5–v8 exactly as first made.
