@@ -120,6 +120,10 @@ Whenever the guys are in the gradient glass (the orbs, or cone guys in Rich grad
 
 On *Version → Hero · Dark explore*, the gradient guys (the orbs, or cone guys in Rich gradient) move into healthier's dark Glowing spheres studio: its *Charcoal gallery* backdrop (#1b1b21), the same glass floor in its dark mode (the floor is the backdrop lifted slightly, and reflections and lamp glow add light to it), healthier's dimmer key and fill lights (as ratios of its Light studio, applied to the playground's own lights) and its soft bloom (strength 0.12, radius 0.42, threshold 0.78). *Glass floor → dark studio* switches between healthier's dark backdrops (Charcoal gallery, Deep midnight, Warm slate), and *ambient fill (dark)* is healthier's ambient dial (0.72). Cel cone guys keep the existing dark version unchanged. Open it straight away with `?cast=orbs&preset=dark`.
 
+### Clear glass end (a variant of the gradient)
+
+*Gradient glass → Clear glass end* (or *Rich gradient → clear glass (dark end)* as a 0–1 dial, or `?glass=clear`) keeps healthier's gradient from white into colour, but where it would deepen into the dark tone the sphere turns to clear, see-through glass. The colour fades out with the shader's own dark-end weight (`darkMask`), the studio reflections and rim stay, and the glass gets a little thicker toward the rim. The glass floor mirrors the clear part as clear. Works on the light and dark versions, for orbs and Rich gradient cone guys.
+
 ### The cast
 
 #### Cone guys

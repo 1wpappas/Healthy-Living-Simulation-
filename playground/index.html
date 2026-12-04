@@ -157,6 +157,7 @@ const S = {
 // Cast: 'cone' (cone guys) or 'orbs' (healthier's gradient Spheros). ?cast=orbs|cone wins over the saved choice.
 S.cast = (() => { const q = new URLSearchParams(location.search).get('cast'); if (q === 'orbs' || q === 'cone') return q; try { return localStorage.getItem('lb-cast') === 'orbs' ? 'orbs' : 'cone'; } catch (e) { return 'cone'; } })();
 S.floor = (() => { const q = new URLSearchParams(location.search).get('floor'); if (q === 'glass' || q === 'plain') return q; try { return localStorage.getItem('lb-floor') === 'plain' ? 'plain' : 'glass'; } catch (e) { return 'glass'; } })();   // healthier glass floor under gradient guys
+if (new URLSearchParams(location.search).get('glass') === 'clear') RG.clearGlass = 1;   // ?glass=clear: the gradient's deep end turns to clear glass
 S.theme = (() => { const q = new URLSearchParams(location.search).get('theme'); if (q === 'gradient' || q === 'cel') return q; try { return localStorage.getItem('lb-theme') === 'gradient' ? 'gradient' : 'cel'; } catch (e) { return 'cel'; } })();
 const S_DEFAULTS = { tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: false, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4, heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8, world: 'flat-grid', phraseRate: 1, phraseHold: 2.4, focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015, moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28 };
 const PRESETS = {
@@ -1363,6 +1364,9 @@ castCtl = gui.add(UI, 'cast', { 'Cone guys': 'cone', 'Gradient orbs (healthier)'
 themeCtl = gui.add(UI, 'theme', { 'Cel (default)': 'cel', 'Rich gradient (healthier)': 'gradient' }).name('Cone guy look').onChange(setTheme);
 UI.floor = S.floor;
 const floorCtl = gui.add(UI, 'floor', { 'Glass (healthier)': 'glass', 'Plain': 'plain' }).name('Gradient floor').onChange(setFloor);
+UI.glass = RG.clearGlass > 0 ? 'clear' : 'rich';
+const glassCtl = gui.add(UI, 'glass', { 'Rich gradient (healthier)': 'rich', 'Clear glass end': 'clear' }).name('Gradient glass')
+  .onChange(v => { RG.clearGlass = v === 'clear' ? 1 : 0; fRG.controllersRecursive().forEach(c => c.updateDisplay()); refreshGradientDials(); });
 const fGF = gui.addFolder('Glass floor').close();
 fGF.add(GF, 'surface', FLOOR_SURFACES).name('surface');
 fGF.add(GF, 'brightness', 0.8, 1.5, 0.01).name('floor brightness');
@@ -1383,6 +1387,7 @@ for (const key of CONE_KEYS) fRG.add(RG.palette, key, Object.fromEntries(Object.
  ['gradientShift', -0.5, 0.5, 0.01], ['headLift', -0.5, 0.5, 0.01], ['tiltSpread', 0, 1, 0.02]].forEach(([k, a, b, st]) => fRG.add(RG, k, a, b, st).onChange(refreshGradientDials));
 fRG.add(RG, 'breathing').name('slow drift (breathing)');
 fRG.add(RG, 'eyeLevel', 0, 1, 0.05).name('eye-level gradient');
+fRG.add(RG, 'clearGlass', 0, 1, 0.02).name('clear glass (dark end)').onChange(v => { UI.glass = v > 0 ? 'clear' : 'rich'; glassCtl.updateDisplay(); refreshGradientDials(); });
 fRG.add({ reset() { const d = structuredClone(RG_DEFAULTS); Object.assign(RG.palette, d.palette); delete d.palette; Object.assign(RG, d); fRG.controllersRecursive().forEach(c => c.updateDisplay()); redress(); } }, 'reset').name('reset gradient dials');
 const fM = gui.addFolder('Rhythm');
 fM.add(S, 'tempo', 0.2, 3, 0.05).name('world tempo');

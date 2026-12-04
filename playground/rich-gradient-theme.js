@@ -26,7 +26,8 @@ export const G = {
   glow: DEFAULT_LAMP.glow, contrast: DEFAULT_LAMP.contrast, layerGradient: DEFAULT_LAMP.layerGradient,
   bulbWarmth: DEFAULT_LAMP.bulbWarmth, bandSoftness: DEFAULT_LAMP.bandSoftness, glassGloss: DEFAULT_LAMP.glassGloss,
   breathing: true,
-  eyeLevel: 1,                           // 1 = paint the gradient as healthier's eye-level camera sees it, even from the iso view; 0 = true world up (iso sees mostly the dark crown)
+  eyeLevel: 1,
+  clearGlass: 0,                         // 0 = healthier's look (white -> colour -> deep tone); 1 = the deep end turns to clear glass                           // 1 = paint the gradient as healthier's eye-level camera sees it, even from the iso view; 0 = true world up (iso sees mostly the dark crown)
   stop1: DEFAULT_GRADIENT_SETTINGS.stop1, stop2: DEFAULT_GRADIENT_SETTINGS.stop2, midpointBlend: DEFAULT_GRADIENT_SETTINGS.midpointBlend,
   chromaRichness: DEFAULT_GRADIENT_SETTINGS.chromaRichness, crownGlow: DEFAULT_GRADIENT_SETTINGS.crownGlow,
   gradientShift: DEFAULT_GRADIENT_SETTINGS.gradientShift, headLift: DEFAULT_GRADIENT_SETTINGS.headLift, tiltSpread: DEFAULT_GRADIENT_SETTINGS.tiltSpread,
@@ -35,6 +36,8 @@ export const G = {
 };
 export const G_DEFAULTS = structuredClone(G);
 
+const clearGlass = { value: 0 };          // shared by every gradient material and the glass floor
+export const clearGlassUniform = clearGlass;
 const viewTilt = { value: new THREE.Matrix3() }, qTilt = new THREE.Quaternion(), qId = new THREE.Quaternion(), vD = new THREE.Vector3(), vH = new THREE.Vector3(), m4 = new THREE.Matrix4();
 let renderer = null, envTarget = null, peerState = null, patternTime = 0, lastTick = 0;
 const live = new Set();                   // every gradient material handle currently in use
@@ -71,6 +74,7 @@ function applyDials(h) {
   const slot = Math.max(0, LINEUP.indexOf(G.palette[h.key]));
   u.uPatternSeed.value = slot + 1 + (h.isHead ? 0.37 : 0);
   h.material.clearcoat = G.glassGloss;
+  clearGlass.value = G.clearGlass; h.material.transparent = G.clearGlass > 0;
   h.material.envMapIntensity = DEFAULT_LAMP.envIntensity * (0.2 + 0.8 * G.glassGloss);
 }
 export function refreshGradientDials() { live.forEach(applyDials); }
@@ -82,7 +86,10 @@ export function gradientMaterial(key, isHead, center, scale, stencil) {
   if (!peerState) peerState = createPeerReflectionState();
   const h = createDippingMaterial(LAMP_PALETTES[G.palette[key]] || LAMP_PALETTES.green, envMap(), peerState, 99, { isHead });
   h.key = key; h.isHead = isHead;
-  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt };
+  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass };
+  // Clear glass: the colour (pattern + diffuse) fades out with healthier's own 'dark end' weight (ps.darkMask) while the
+  // glass reflections stay, and the surface turns see-through there. Premultiplied blend: out = rgb + behind * (1 - a).
+  Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
   Object.assign(m, stencil, { toneMapped: false, side: isHead ? THREE.DoubleSide : THREE.FrontSide });
   const base = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
@@ -91,8 +98,13 @@ export function gradientMaterial(key, isHead, center, scale, stencil) {
       .replace('vDipLocalPos = position;', 'vDipLocalPos = uViewTilt * ((position - uDipCenter) * uDipScale);')
       .replace('vDipWorldNormal = normalize(mat3(modelMatrix) * objectNormal);', 'vDipWorldNormal = normalize(uViewTilt * (mat3(modelMatrix) * objectNormal));');
     // healthier renders with NeutralToneMapping at exposure 1.04; apply it here so nothing else in the scene changes
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}`)
-      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb = rgNeutral(gl_FragColor.rgb);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nfloat dipClear = 0.0;`)
+      .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * ps.darkMask;')
+      .replace('outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(', 'outgoingLight *= 1.0 - dipClear;\n outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(')
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        gl_FragColor.rgb = rgNeutral(gl_FragColor.rgb);
+        { float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);   // glass thickens toward the rim
+          gl_FragColor.a = 1.0 - dipClear * (0.94 - 0.6 * edge); }`);
   };
   const cacheKey = m.customProgramCacheKey;
   m.customProgramCacheKey = () => cacheKey() + '-cone-guy';
