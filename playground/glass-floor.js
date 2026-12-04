@@ -11,7 +11,7 @@
 //   4. With the orthographic world camera, the view ray is the camera's direction rather than from its position.
 import * as THREE from 'three';
 import { createStageSystem, createPeerReflectionState, floorSurfaceToIndex, patternModeToIndex, LAMP_PALETTES } from './vendor/healthier-rich-gradient.js';
-import { G, NEUTRAL_GLSL, gradientState, clearGlassUniform, gradientStops, gradientCurve } from './rich-gradient-theme.js';
+import { G, NEUTRAL_GLSL, gradientState, clearGlassUniform, gradientStops, gradientCurve, patchHeadFlip, headFlipUniform, clearShapeUniform, clearFadeGLSL } from './rich-gradient-theme.js';
 
 export const MAX_GUYS = 24;
 const N = MAX_GUYS, N2 = MAX_GUYS * 2;
@@ -52,21 +52,22 @@ export function createGlassFloor(scene) {
   const u = stage.uniforms;
   u.uPeerSpheres.value = peer.spheres; u.uPeerUpAxes.value = peer.upAxes; u.uPeerRightAxes.value = peer.rightAxes;
   u.uPeerSeeds.value = peer.seeds; u.uPeerBaseColors.value = peer.baseColors; u.uPeerBand1Colors.value = peer.band1Colors;
-  u.uFloorBright = { value: 1 }; u.uClearGlass = clearGlassUniform;
+  u.uFloorBright = { value: 1 }; u.uClearGlass = clearGlassUniform; u.uClearShape = clearShapeUniform;
   u.uPeerBand2Colors.value = peer.band2Colors; u.uPeerBand3Colors.value = peer.band3Colors; u.uPeerLightColors.value = lightColors;
   const m = stage.openFloor.material;
   let fs = m.fragmentShader;
   const swap = (a, b) => { if (!fs.includes(a)) throw new Error('glass floor: healthier shader changed, missing ' + a); fs = fs.split(a).join(b); };
+  fs = patchHeadFlip(fs); u.uHeadFlip = headFlipUniform;
   swap('#define MAX_PEER_SPHERES 10', `#define MAX_PEER_SPHERES ${N2}`);
   swap('[10];', `[${N2}];`); swap('uPeerLightColors[5];', `uPeerLightColors[${N}];`);
   swap('for (int i = 0; i < 5; i++)', `for (int i = 0; i < ${N}; i++)`); swap('hitIsHead = i >= 5;', `hitIsHead = i >= ${N};`);
   // healthier is on three r170, whose shader chunks define sRGBTransferEOTF (used by its sky reflection, off here);
   // the playground's r160 does not, so add the r170 definition
   swap('vec3 surfaceBase = uFloorColor *', 'vec3 surfaceBase = uFloorBright * uFloorColor *');
-  swap('uniform vec3 uFloorColor;', 'uniform vec3 uFloorColor;\n    uniform float uFloorBright;\n    uniform float uClearGlass;');
+  swap('uniform vec3 uFloorColor;', 'uniform vec3 uFloorColor;\n    uniform float uFloorBright;\n    uniform float uClearGlass;\n    uniform vec2 uClearShape;');
   // clear glass guys: the clear part of a guy reflects as clear (no colour) in the floor too
   swap('float reflWeight = 0.0;', 'float reflWeight = 0.0;\n      float hitClear = 0.0;');
-  swap('reflectedRadiance = rAlbedo * rFilter * ps.trans * ps.bandGrad * rCore * uGlow;', 'reflectedRadiance = rAlbedo * rFilter * ps.trans * ps.bandGrad * rCore * uGlow;\n        hitClear = uClearGlass * smoothstep(0.0, 1.0, ps.darkMask);');
+  swap('reflectedRadiance = rAlbedo * rFilter * ps.trans * ps.bandGrad * rCore * uGlow;', 'reflectedRadiance = rAlbedo * rFilter * ps.trans * ps.bandGrad * rCore * uGlow;\n        hitClear = uClearGlass * ' + clearFadeGLSL('ps.darkMask') + ';');
   swap('vec3 darkComposite =', 'reflWeight *= 1.0 - 0.9 * hitClear;\n      vec3 darkComposite =');
   swap('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nvec4 sRGBTransferEOTF(in vec4 value) { return vec4(mix(pow(value.rgb * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), value.rgb * 0.0773993808, vec3(lessThanEqual(value.rgb, vec3(0.04045)))), value.a); }`);
   // healthier's camera is perspective, so it takes the view ray from the camera position. The playground's world

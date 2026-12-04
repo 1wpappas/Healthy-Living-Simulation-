@@ -28,7 +28,14 @@ export const G = {
   breathing: true,
   eyeLevel: 1,
   clearGlass: 0,                         // 0 = healthier's look (white -> colour -> deep tone); 1 = the far end turns to clear glass
-  lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear                           // 1 = paint the gradient as healthier's eye-level camera sees it, even from the iso view; 0 = true world up (iso sees mostly the dark crown)
+  lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear
+  clearStyle: 'gradual',                 // which clear glass you made: 'whiteEnd' (v5: white -> colour -> deep -> clear), 'reordered' (v6: deep -> colour -> light -> clear), 'gradual' (v7: the same, one long even fade)
+  headFromTop: true,                     // clear glass + marble: the head's colour pools at the top and clears toward the bottom (Will)
+  marble: 0,                             // 1 = glass marble (orbs): a clear glass shell around a swirled colour core that fades to clear
+  marbleSwirl: 2.4, marbleRipple: 3, marbleTilt: 0.8,   // how hard the core's colour bands twist, ripple and lean
+  marbleCore: 0.86,                      // core radius inside the shell
+  marbleHaze: 0.6,                      // milky tint the shell picks up toward its rim
+  marbleShine: 0.3,                      // how strongly the shell mirrors the studio
   stop1: DEFAULT_GRADIENT_SETTINGS.stop1, stop2: DEFAULT_GRADIENT_SETTINGS.stop2, midpointBlend: DEFAULT_GRADIENT_SETTINGS.midpointBlend,
   chromaRichness: DEFAULT_GRADIENT_SETTINGS.chromaRichness, crownGlow: DEFAULT_GRADIENT_SETTINGS.crownGlow,
   gradientShift: DEFAULT_GRADIENT_SETTINGS.gradientShift, headLift: DEFAULT_GRADIENT_SETTINGS.headLift, tiltSpread: DEFAULT_GRADIENT_SETTINGS.tiltSpread,
@@ -39,6 +46,18 @@ export const G_DEFAULTS = structuredClone(G);
 
 const clearGlass = { value: 0 };          // shared by every gradient material and the glass floor
 export const clearGlassUniform = clearGlass;
+const clearShape = { value: new THREE.Vector2(0, 1) };   // x: where the fade to clear starts along healthier's dark-end weight; y: 1 = eased, 0 = straight
+export const clearShapeUniform = clearShape;
+export const clearFadeGLSL = (dm) => `(uClearShape.y > 0.5 ? smoothstep(uClearShape.x, 1.0, ${dm}) : ${dm})`;
+const headFlip = { value: 1 };            // -1 turns the head's gradient upside down (colour from the top)
+export const headFlipUniform = headFlip;
+export const clearOn = () => G.clearGlass > 0 || G.marble > 0;
+// Head flip: healthier paints the head along world up; this lets the axis point down instead. Shared by the guys and the floor.
+export function patchHeadFlip(fs) {
+  const a = '    axis = vec3(0.0, 1.0, 0.0);', b = 'PatternSample evalRichGradientLower(';
+  if (!fs.includes(a) || !fs.includes(b)) throw new Error('rich gradient: healthier shader changed (head axis)');
+  return fs.replace(b, 'uniform float uHeadFlip;\n' + b).replace(a, '    axis = vec3(0.0, uHeadFlip, 0.0);');
+}
 const viewTilt = { value: new THREE.Matrix3() }, qTilt = new THREE.Quaternion(), qId = new THREE.Quaternion(), vD = new THREE.Vector3(), vH = new THREE.Vector3(), m4 = new THREE.Matrix4();
 let renderer = null, envTarget = null, peerState = null, patternTime = 0, lastTick = 0;
 const live = new Set();                   // every gradient material handle currently in use
@@ -63,9 +82,12 @@ function applyDials(h) {
   h.applyPalette(gradientStops(P));
   u.uPatternMode.value = patternModeToIndex('Rich gradient');
   u.uFixedTopCap.value = 1;              // studio default
-  u.uPatternFlow.value = G.breathing ? 1 : 0;
+  const marble = h.marbleCapable && G.marble > 0;
+  u.uPatternFlow.value = marble ? G.marbleSwirl : G.breathing ? 1 : 0;   // marble: a strong static swirl even with breathing off
+  u.uArtisanal.value = marble ? G.marbleRipple : 0.35;
+  h.uMarble.value = marble ? 1 : 0;
   const [ease, stops] = gradientCurve(); u.uGradientEase.value.set(...ease); u.uGradientStops.value.set(...stops);
-  u.uGradientStyle.value.set(G.crownGlow, G.gradientShift, G.headLift, G.tiltSpread);
+  u.uGradientStyle.value.set(G.crownGlow, G.gradientShift, G.headLift, marble ? G.marbleTilt : G.tiltSpread);
   u.uGlow.value = G.glow; u.uContrast.value = G.contrast; u.uLayerGradient.value = G.layerGradient;
   u.uWarmth.value = G.bulbWarmth; u.uEdgeSoftness.value = G.bandSoftness;
   u.uPeerReflection.value = 0;           // healthier ray-traces 5 neighbour spheres; a crowd of cone guys would need far more slots
@@ -73,8 +95,11 @@ function applyDials(h) {
   u.uSceneBg.value.copy(bg); u.uBgLuminance.value = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
   const slot = Math.max(0, LINEUP.indexOf(G.palette[h.key]));
   u.uPatternSeed.value = slot + 1 + (h.isHead ? 0.37 : 0);
-  h.material.clearcoat = G.glassGloss;
-  clearGlass.value = G.clearGlass; h.material.transparent = G.clearGlass > 0;
+  h.material.clearcoat = marble ? 0.001 : Math.max(0.001, G.glassGloss);   // marble: the shell carries the gloss (never 0: the clear-glass fade lives in the clearcoat branch)
+  clearGlass.value = G.marble > 0 ? 1 : G.clearGlass; h.material.transparent = clearOn();
+  headFlip.value = clearOn() && G.headFromTop ? -1 : 1;
+  const st = G.marble > 0 ? 'gradual' : G.clearStyle;
+  clearShape.value.set(st === 'reordered' ? 0.3 : 0, st === 'whiteEnd' ? 0 : 1);
   h.material.envMapIntensity = DEFAULT_LAMP.envIntensity * (0.2 + 0.8 * G.glassGloss);
 }
 // With clear glass on, the stops are reordered so the gradient runs deep tone -> colour -> light tone -> clear
@@ -83,24 +108,24 @@ const tone = new THREE.Color(), toneB = new THREE.Color();
 // Clear glass wants one long, even fade (Will: 'such a harsh line'), so it swaps healthier's eased, piecewise stops for a
 // straight ease and the fully smooth Bezier blend of the four stops (midpointBlend 1), spread over the whole sphere.
 export function gradientCurve() {
-  if (!(G.clearGlass > 0)) return [G.ease, [G.stop1, G.stop2, G.midpointBlend, G.chromaRichness]];
+  if (!clearOn() || (G.marble <= 0 && G.clearStyle !== 'gradual')) return [G.ease, [G.stop1, G.stop2, G.midpointBlend, G.chromaRichness]];
   return [[0.33, 0.33, 0.67, 0.67], [0.22, 0.62, 1.0, G.chromaRichness]];
 }
 export function gradientStops(P) {
-  if (!(G.clearGlass > 0)) return P;
+  if (!clearOn() || (G.marble <= 0 && G.clearStyle === 'whiteEnd')) return P;
   tone.set(P.base).lerp(toneB.set(P.band1), G.lightTone);
   return { base: P.band2, band1: P.band1, band2: tone.clone(), band3: tone.clone() };
 }
-export function refreshGradientDials() { live.forEach(applyDials); }
+export function refreshGradientDials() { live.forEach(applyDials); shells.forEach(applyShell); }
 export function eyeColor(key) { return (LAMP_PALETTES[G.palette[key]] || LAMP_PALETTES.green).band3; }
 
 // One handle per part. center/scale map the part's local vertices into the unit sphere the pattern is
 // painted on: the bowl + cone share one body space, the head gets its own.
-export function gradientMaterial(key, isHead, center, scale, stencil) {
+export function gradientMaterial(key, isHead, center, scale, stencil, opts = {}) {
   if (!peerState) peerState = createPeerReflectionState();
   const h = createDippingMaterial(LAMP_PALETTES[G.palette[key]] || LAMP_PALETTES.green, envMap(), peerState, 99, { isHead });
-  h.key = key; h.isHead = isHead;
-  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass };
+  h.key = key; h.isHead = isHead; h.marbleCapable = Boolean(opts.marble); h.uMarble = { value: 0 };
+  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uMarble: h.uMarble };
   // Clear glass: the colour (pattern + diffuse) fades out with healthier's own 'dark end' weight (ps.darkMask) while the
   // glass reflections stay, and the surface turns see-through there. Premultiplied blend: out = rgb + behind * (1 - a).
   Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
@@ -112,20 +137,51 @@ export function gradientMaterial(key, isHead, center, scale, stencil) {
       .replace('vDipLocalPos = position;', 'vDipLocalPos = uViewTilt * ((position - uDipCenter) * uDipScale);')
       .replace('vDipWorldNormal = normalize(mat3(modelMatrix) * objectNormal);', 'vDipWorldNormal = normalize(uViewTilt * (mat3(modelMatrix) * objectNormal));');
     // healthier renders with NeutralToneMapping at exposure 1.04; apply it here so nothing else in the scene changes
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nfloat dipClear = 0.0;`)
-      .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * smoothstep(0.0, 1.0, ps.darkMask);   // a long, even fade into clear')
+    sh.fragmentShader = patchHeadFlip(sh.fragmentShader).replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nuniform vec2 uClearShape;\nuniform float uMarble;\nfloat dipClear = 0.0;`)
+      .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * ' + clearFadeGLSL('ps.darkMask') + ';')
       .replace('outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(', 'outgoingLight *= 1.0 - dipClear;\n outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         gl_FragColor.rgb = rgNeutral(gl_FragColor.rgb);
         { float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);   // glass thickens toward the rim
-          gl_FragColor.a = 1.0 - dipClear * (0.94 - 0.6 * edge); }`);
+          gl_FragColor.a = 1.0 - dipClear * (0.94 - 0.6 * edge);
+          // marble core: no hard silhouette, the colour thins out toward its rim like a cloud inside glass (premultiplied)
+          gl_FragColor *= mix(1.0, smoothstep(0.02, 0.62, 1.0 - pow(edge, 0.3333)), uMarble); }`);
   };
   const cacheKey = m.customProgramCacheKey;
-  m.customProgramCacheKey = () => cacheKey() + '-cone-guy';
+  m.customProgramCacheKey = () => cacheKey() + '-cone-guy-2';
   const dispose = m.dispose.bind(m);
   m.dispose = () => { live.delete(h); dispose(); };
   live.add(h); applyDials(h);
   return m;
+}
+
+// Glass marble shell: a clear, glossy sphere around the core. Black diffuse, so it adds only reflections, plus a milky
+// tint of the guy's light tone toward the rim (premultiplied, so the middle stays see-through).
+const shells = new Set();
+function applyShell(sh) {
+  const P = LAMP_PALETTES[G.palette[sh.key]] || LAMP_PALETTES.green;
+  sh.uTint.value.set(P.band1).lerp(toneB.set(P.band2), 0.3);   // the rim picks up the guy's colour sh.uHaze.value = G.marbleHaze;
+  sh.mat.envMapIntensity = DEFAULT_LAMP.envIntensity * G.marbleShine;
+}
+export function marbleShell(key) {
+  const mat = new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03,
+    envMap: envMap(), transparent: true, depthWrite: false, toneMapped: false, ior: 1.5, specularIntensity: 1 });
+  Object.assign(mat, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
+  const sh = { key, mat, uTint: { value: new THREE.Color() }, uHaze: { value: 0.35 } };
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uTint: sh.uTint, uHaze: sh.uHaze });
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform vec3 uTint;\nuniform float uHaze;`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        { float ndv = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), fr = pow(1.0 - ndv, 2.5);
+          vec3 refl = rgNeutral(gl_FragColor.rgb);
+          float a = 0.03 + 0.5 * fr * uHaze;   // thin in the middle, thicker glass at the rim
+          gl_FragColor = vec4(refl + uTint * a * 0.6, clamp(a, 0.0, 0.9)); }`);   // the rim tints a little darker than a white backdrop, so the glass reads
+  };
+  mat.customProgramCacheKey = () => 'marble-shell';
+  const dispose = mat.dispose.bind(mat);
+  mat.dispose = () => { shells.delete(sh); dispose(); };
+  shells.add(sh); applyShell(sh);
+  return mat;
 }
 
 // healthier advances patternTime by real seconds while "breathing" is on; the gradient drifts slowly.

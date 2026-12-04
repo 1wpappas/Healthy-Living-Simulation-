@@ -132,7 +132,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { placePhraseLabel } from './composer-label-layout.mjs';
-import { G as RG, G_DEFAULTS as RG_DEFAULTS, GRADIENT_PALETTES, initRichGradient, gradientMaterial, eyeColor, refreshGradientDials, tickRichGradient, setGradientBackground } from './rich-gradient-theme.js';
+import { G as RG, G_DEFAULTS as RG_DEFAULTS, GRADIENT_PALETTES, initRichGradient, gradientMaterial, eyeColor, refreshGradientDials, tickRichGradient, setGradientBackground, marbleShell } from './rich-gradient-theme.js';
 import { GF, GF_DEFAULTS, FLOOR_SURFACES, DARK_STUDIOS, LIGHT_STUDIO, HEALTHIER_BLOOM, createGlassFloor, syncGlassFloor, markGlass } from './glass-floor.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
@@ -157,7 +157,8 @@ const S = {
 // Cast: 'cone' (cone guys) or 'orbs' (healthier's gradient Spheros). ?cast=orbs|cone wins over the saved choice.
 S.cast = (() => { const q = new URLSearchParams(location.search).get('cast'); if (q === 'orbs' || q === 'cone') return q; try { return localStorage.getItem('lb-cast') === 'orbs' ? 'orbs' : 'cone'; } catch (e) { return 'cone'; } })();
 S.floor = (() => { const q = new URLSearchParams(location.search).get('floor'); if (q === 'glass' || q === 'plain') return q; try { return localStorage.getItem('lb-floor') === 'plain' ? 'plain' : 'glass'; } catch (e) { return 'glass'; } })();   // healthier glass floor under gradient guys
-if (new URLSearchParams(location.search).get('glass') === 'clear') RG.clearGlass = 1;   // ?glass=clear: the gradient's deep end turns to clear glass
+{ const g = new URLSearchParams(location.search).get('glass');   // ?glass=clear: the gradient's deep end turns to clear glass; ?glass=marble: glass marble orbs
+  if (g === 'clear') RG.clearGlass = 1; if (g === 'marble') { RG.clearGlass = 1; RG.marble = 1; } }
 S.theme = (() => { const q = new URLSearchParams(location.search).get('theme'); if (q === 'gradient' || q === 'cel') return q; try { return localStorage.getItem('lb-theme') === 'gradient' ? 'gradient' : 'cel'; } catch (e) { return 'cel'; } })();
 const S_DEFAULTS = { tempo: 1, coneGrid: true, avoidTrails: true, gridCell: 0.8, ribbonWidth: 0.3, trailHold: 5, trailLines: true, trailDots: true, trailStamps: true, trailRibbon: false, trailRibbonLine: true, trailStampLine: true, trailRibbonOut: false, ribOutWidth: 1, ribOutAlpha: 1, trailLife: 6, trailWidth: 1.8, trailDotSize: 2, stampSize: 3, trailLen: 4, heads: 16, headSize: 1.5, headWobble: 1, eyeSize: 1, eyeSpread: 0.8, world: 'flat-grid', phraseRate: 1, phraseHold: 2.4, focus: 7.1, blur: 0.003, camSway: 1, mainFish: true, mainFishK: 0.01, mainVig: 0, mainFringe: 0.0015, moon: 0.12, charGlow: 0.35, bloom: 0.35, gridFadeNear: 7, gridFadeFar: 28 };
 const PRESETS = {
@@ -770,16 +771,19 @@ ConeGuy.prototype.dressOrb = function (M) {
   const ch = this.ch, u = this.u, id = this.sid, r = 0.5 * u, headR = r * 0.555, gap = 2 * headR * 0.2;
   const st = (ref) => ({ stencilWrite: true, stencilRef: ref, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
   Object.values(M).forEach(m => m.dispose());
-  const bodyMat = gradientMaterial(ch.key, false, new V3(), new V3(1, 1, 1), st(id * 2));
-  const headMat = gradientMaterial(ch.key, true, new V3(), new V3(1, 1, 1), st(id * 2 + 1));
-  this.orbBody = new THREE.Mesh(ORB_GEO, bodyMat); this.orbBody.scale.setScalar(r); this.orbBody.renderOrder = 5;
+  const bodyMat = gradientMaterial(ch.key, false, new V3(), new V3(1, 1, 1), st(id * 2), { marble: true });
+  const headMat = gradientMaterial(ch.key, true, new V3(), new V3(1, 1, 1), st(id * 2 + 1), { marble: true });
+  // Glass marble: the gradient becomes a smaller core inside a clear shell (a child, so it rolls with the ball)
+  const marble = RG.marble > 0, k = marble ? RG.marbleCore : 1, mats = [bodyMat, headMat];
+  const shell = (mesh) => { if (!marble) return; const m = marbleShell(ch.key); mats.push(m); const s = new THREE.Mesh(ORB_GEO, m); s.scale.setScalar(1 / k); s.renderOrder = 6; mesh.add(s); };
+  this.orbBody = new THREE.Mesh(ORB_GEO, bodyMat); this.orbBody.scale.setScalar(r * k); this.orbBody.renderOrder = 5; shell(this.orbBody);
   if (this.orbQ) this.orbBody.quaternion.copy(this.orbQ); this.orbQ = this.orbBody.quaternion;   // a re-dress keeps the ball's roll
   this.figure.add(this.orbBody);
-  this.headMesh = new THREE.Mesh(ORB_GEO, headMat); this.headMesh.scale.setScalar(headR); this.headMesh.position.y = headR; this.headMesh.renderOrder = 5;
-  markGlass(this.orbBody, this, ch.key, 'body', new V3(), 1); markGlass(this.headMesh, this, ch.key, 'head', new V3(), 1);   // the glass floor mirrors both spheres
+  this.headMesh = new THREE.Mesh(ORB_GEO, headMat); this.headMesh.scale.setScalar(headR * k); this.headMesh.position.y = headR; this.headMesh.renderOrder = 5; shell(this.headMesh);
+  markGlass(this.orbBody, this, ch.key, 'body', new V3(), 1 / k); markGlass(this.headMesh, this, ch.key, 'head', new V3(), 1 / k);   // the glass floor mirrors both spheres at full size
   this.yaw.add(this.headMesh);
   this.eyes = []; this.headKind = 'orb'; this.neckY = r + gap;
-  this.oldMats = [bodyMat, headMat];
+  this.oldMats = mats;
 };
 ConeGuy.prototype.rollOrb = function (step) {   // the ball rolls without slipping: turn by distance / radius about the axis across the travel
   if (!this.orbBody || !step) return; const d = Math.hypot(step.x, step.z); if (d < 1e-6) return;
@@ -1364,9 +1368,34 @@ castCtl = gui.add(UI, 'cast', { 'Cone guys': 'cone', 'Gradient orbs (healthier)'
 themeCtl = gui.add(UI, 'theme', { 'Cel (default)': 'cel', 'Rich gradient (healthier)': 'gradient' }).name('Cone guy look').onChange(setTheme);
 UI.floor = S.floor;
 const floorCtl = gui.add(UI, 'floor', { 'Glass (healthier)': 'glass', 'Plain': 'plain' }).name('Gradient floor').onChange(setFloor);
-UI.glass = RG.clearGlass > 0 ? 'clear' : 'rich';
-const glassCtl = gui.add(UI, 'glass', { 'Rich gradient (healthier)': 'rich', 'Clear glass end': 'clear' }).name('Gradient glass')
-  .onChange(v => { RG.clearGlass = v === 'clear' ? 1 : 0; fRG.controllersRecursive().forEach(c => c.updateDisplay()); refreshGradientDials(); });
+// ---------- Saved looks: every gradient-guy iteration Will has made, so any of them can be brought back ----------
+// Each one sets only the settings that made it; the dials stay live on top. ?look=v8 opens one directly.
+const LOOKS = {
+  v1: { label: 'v1 · Rich gradient orbs (healthier)', floor: 'plain', preset: 'sketch', glass: 'rich' },
+  v2: { label: 'v2 · + glass floor', floor: 'glass', brightness: 1.0, preset: 'sketch', glass: 'rich' },
+  v3: { label: 'v3 · + lighter glass floor', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'rich' },
+  v4: { label: 'v4 · Dark gallery', floor: 'glass', brightness: 1.2, preset: 'dark', glass: 'rich' },
+  v5: { label: 'v5 · Clear glass, white end', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'whiteEnd', headFromTop: false },
+  v6: { label: 'v6 · Clear glass, deep > light > clear', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'reordered', headFromTop: false },
+  v7: { label: 'v7 · Clear glass, gradual fade', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'gradual', headFromTop: false },
+  v8: { label: 'v8 · Glass marble, head colour from top', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'marble', clearStyle: 'gradual', headFromTop: true },
+};
+function applyLook(id) {
+  const L = LOOKS[id]; if (!L) return; UI.look = id;
+  GF.brightness = L.brightness ?? GF_DEFAULTS.brightness;
+  RG.clearGlass = L.glass === 'rich' ? 0 : 1; RG.marble = L.glass === 'marble' ? 1 : 0;
+  if (L.clearStyle) RG.clearStyle = L.clearStyle; RG.headFromTop = L.headFromTop ?? RG_DEFAULTS.headFromTop;
+  setFloor(L.floor); S.cast = 'orbs'; UI.cast = S.cast;
+  if (UI.version !== L.preset) { UI.version = L.preset; applyPreset(L.preset); }
+  setTheme('gradient'); syncGlassUI(); refreshGradientDials();
+}
+const syncGlassUI = () => { UI.glass = RG.marble > 0 ? 'marble' : RG.clearGlass > 0 ? 'clear' : 'rich'; gui.controllersRecursive().forEach(c => c.updateDisplay()); };
+UI.look = '';
+gui.add(UI, 'look', Object.fromEntries([['(pick a saved look)', ''], ...Object.entries(LOOKS).map(([id, L]) => [L.label, id])])).name('Saved looks').onChange(applyLook);
+UI.glass = RG.marble > 0 ? 'marble' : RG.clearGlass > 0 ? 'clear' : 'rich';
+const glassCtl = gui.add(UI, 'glass', { 'Rich gradient (healthier)': 'rich', 'Clear glass end': 'clear', 'Glass marble (orbs)': 'marble' }).name('Gradient glass')
+  .onChange(v => { const was = RG.marble; RG.clearGlass = v === 'rich' ? 0 : 1; RG.marble = v === 'marble' ? 1 : 0;
+    fRG.controllersRecursive().forEach(c => c.updateDisplay()); refreshGradientDials(); if (was !== RG.marble) redress(); });
 const fGF = gui.addFolder('Glass floor').close();
 fGF.add(GF, 'surface', FLOOR_SURFACES).name('surface');
 fGF.add(GF, 'brightness', 0.8, 1.5, 0.01).name('floor brightness');
@@ -1387,9 +1416,22 @@ for (const key of CONE_KEYS) fRG.add(RG.palette, key, Object.fromEntries(Object.
  ['gradientShift', -0.5, 0.5, 0.01], ['headLift', -0.5, 0.5, 0.01], ['tiltSpread', 0, 1, 0.02]].forEach(([k, a, b, st]) => fRG.add(RG, k, a, b, st).onChange(refreshGradientDials));
 fRG.add(RG, 'breathing').name('slow drift (breathing)');
 fRG.add(RG, 'eyeLevel', 0, 1, 0.05).name('eye-level gradient');
-fRG.add(RG, 'lightTone', 0, 1, 0.02).name('clear glass · light tone').onChange(refreshGradientDials);
-fRG.add(RG, 'clearGlass', 0, 1, 0.02).name('clear glass (far end)').onChange(v => { UI.glass = v > 0 ? 'clear' : 'rich'; glassCtl.updateDisplay(); refreshGradientDials(); });
-fRG.add({ reset() { const d = structuredClone(RG_DEFAULTS); Object.assign(RG.palette, d.palette); delete d.palette; Object.assign(RG, d); fRG.controllersRecursive().forEach(c => c.updateDisplay()); redress(); } }, 'reset').name('reset gradient dials');
+fRG.add({ reset() { const d = structuredClone(RG_DEFAULTS); Object.assign(RG.palette, d.palette); delete d.palette; Object.assign(RG, d); syncGlassUI(); redress(); } }, 'reset').name('reset gradient dials');
+// ---------- Glass: every glass property of the gradient guys in one panel ----------
+const fGL = gui.addFolder('Glass (gradient guys)');
+fGL.add(RG, 'clearStyle', { 'v5 · white > colour > deep > clear': 'whiteEnd', 'v6 · deep > colour > light > clear': 'reordered', 'v7 · same, one long even fade': 'gradual' }).name('clear glass style').onChange(refreshGradientDials);
+fGL.add(RG, 'clearGlass', 0, 1, 0.02).name('clear amount').onChange(v => { if (!(v > 0) && RG.marble) { RG.marble = 0; redress(); } syncGlassUI(); refreshGradientDials(); });
+fGL.add(RG, 'lightTone', 0, 1, 0.02).name('light tone (toward colour)').onChange(refreshGradientDials);
+fGL.add(RG, 'headFromTop').name('head colour from the top').onChange(refreshGradientDials);
+fGL.add(RG, 'glassGloss', 0, 1, 0.02).name('surface gloss').onChange(refreshGradientDials);
+fGL.add(RG, 'glow', 0.35, 1.9, 0.02).name('inner glow').onChange(refreshGradientDials);
+fGL.add(RG, 'marbleShine', 0, 1.5, 0.02).name('marble · shell shine').onChange(refreshGradientDials);
+fGL.add(RG, 'marbleHaze', 0, 1.5, 0.02).name('marble · shell rim tint').onChange(refreshGradientDials);
+fGL.add(RG, 'marbleCore', 0.6, 1, 0.01).name('marble · core size').onChange(redress);
+fGL.add(RG, 'marbleSwirl', 0, 4, 0.05).name('marble · swirl').onChange(refreshGradientDials);
+fGL.add(RG, 'marbleRipple', 0, 6, 0.1).name('marble · ripple').onChange(refreshGradientDials);
+fGL.add(RG, 'marbleTilt', 0, 1.2, 0.02).name('marble · band lean').onChange(refreshGradientDials);
+fGL.add({ reset() { ['clearStyle', 'lightTone', 'headFromTop', 'glassGloss', 'glow', 'marbleShine', 'marbleHaze', 'marbleCore', 'marbleSwirl', 'marbleRipple', 'marbleTilt'].forEach(k => RG[k] = RG_DEFAULTS[k]); syncGlassUI(); redress(); } }, 'reset').name('reset glass dials');
 const fM = gui.addFolder('Rhythm');
 fM.add(S, 'tempo', 0.2, 3, 0.05).name('world tempo');
 const fT = gui.addFolder('Trails + phrases');
@@ -1485,6 +1527,7 @@ function applyScreen() {
 }
 applyScreen();
 UI.version = startPreset; versionCtl.updateDisplay(); applyPreset(startPreset);
+{ const look = new URLSearchParams(location.search).get('look'); if (Object.hasOwn(LOOKS, look)) applyLook(look); }   // ?look=v1..v8: open a saved look
 
 // Hero keeps an isometric footprint reserved throughout the camera scrub, so
 // returning to the headline never finds characters or existing routes inside it.
