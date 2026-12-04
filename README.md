@@ -95,6 +95,35 @@ One open floor marked with a faint neutral grid. Every cone guy plans a route ac
 #### Flat ground · Plain
 The same floor with no grid marking. The cone guys keep the older movement options: the **grid routes** knob still works (with the hero sim's rounded corners and occasional diagonals), or turn it off and they roam freely, steering around the edges and each other.
 
+### Character look: Cel or Rich gradient
+
+The cone guys can wear either their default **Cel** look or the **Rich gradient** glass from the healthier repo's Glowing spheres study (Light studio · "Rich gradient"). It is a straight material swap: the same meshes, motion, stencil outlines, trails and labels, so switching back to Cel is exact.
+
+- **Playground:** *Cone guy look* in the sidebar, plus a *Rich gradient* folder (healthier's lamp and gradient dials, a palette per guy, ink outline and eyes toggles, and *eye-level gradient*, which paints the gradient as healthier's level camera sees it even from the iso view). `?theme=gradient` opens straight into it, and the choice is remembered.
+- **Scene composer:** *Look → Characters* on every composition (saved with it). `composer.html?theme=gradient` opens the current composition in that look.
+- **Palettes:** green → Green, red circle → Pink, orange star → Orange, blue square → Blue, mint triangle → Cashmere beige (healthier's "Patient"). Trails and tags switch to each palette's chip colour, with white tag type as in healthier.
+- **No calibration:** [`playground/vendor/healthier-rich-gradient.js`](playground/vendor/healthier-rich-gradient.js) is healthier's shader and palettes bundled unchanged (rebuild with `tools/build-rich-gradient.sh /path/to/healthier`). [`playground/rich-gradient-theme.js`](playground/rich-gradient-theme.js) only maps each guy into the unit-sphere space the shader expects and applies healthier's tone mapping (Neutral, exposure 1.04) inside these materials, so nothing else in the scene shifts. Sphere-to-sphere reflections are off (healthier traces five neighbours; the crowd here is bigger).
+
+### Gradient orbs (a second cast)
+
+*Cast → Gradient orbs (healthier)* swaps the cone guys for healthier's Spheros: a body sphere and a head sphere in healthier's proportions (`app/sandbox/sphero-model.ts`: head diameter 0.555 of the body's, gap 0.2 head diameters), both in the Rich gradient glass. The body's gradient rolls with the ball as it travels; the head stays upright, as in healthier. Orbs use the same routes, trails, stamps and tags, in healthier's palettes. In the composer it is *Look → Cast*; `?cast=orbs` opens either page with them.
+
+### Glass floor (under the gradient guys)
+
+Whenever the guys are in the gradient glass (the orbs, or cone guys in Rich gradient), they stand on healthier's glass floor from the Glowing spheres studio (`floor-surface.ts`, *Smoked glass* in the Light studio). Each guy is mirrored in the floor, its lamp colour bounces onto the floor around it, and a soft contact shadow sits under it, all traced in the floor shader with no extra render passes. It replaces the round drop shadows while it is on.
+
+- **Playground:** *Gradient floor* (Glass (healthier) / Plain) in the sidebar, and a *Glass floor* folder with healthier's surface (Smoked glass, Mirror glass, Satin matte), floor brightness (lifted to 1.2 by default, with ambient fill at 1, so the floor reads light rather than grey from above), reflections, lamp light on floor and ambient fill dials. `?floor=plain` opens without it.
+- **Scene composer:** *Look → Floor* on every composition.
+- **Adapter only** ([`playground/glass-floor.js`](playground/glass-floor.js)): the shader is bundled unchanged with the gradient. healthier's floor has slots for 5 Spheros, so the slot count is raised to 24 guys; the floor applies healthier's tone mapping itself; reflections use the guys' eye-level gradient; and with the orthographic world camera every pixel uses the camera's direction for its reflection ray. Cone guys are traced as their two glass parts (body and head) as spheres. Fog is 0 by default because healthier's distance haze turns into a flat veil under the far orthographic camera.
+
+### Dark gallery (gradient guys on the dark version)
+
+On *Version → Hero · Dark explore*, the gradient guys (the orbs, or cone guys in Rich gradient) move into healthier's dark Glowing spheres studio: its *Charcoal gallery* backdrop (#1b1b21), the same glass floor in its dark mode (the floor is the backdrop lifted slightly, and reflections and lamp glow add light to it), healthier's dimmer key and fill lights (as ratios of its Light studio, applied to the playground's own lights) and its soft bloom (strength 0.12, radius 0.42, threshold 0.78). *Glass floor → dark studio* switches between healthier's dark backdrops (Charcoal gallery, Deep midnight, Warm slate), and *ambient fill (dark)* is healthier's ambient dial (0.72). Cel cone guys keep the existing dark version unchanged. Open it straight away with `?cast=orbs&preset=dark`. The playground always opens on the white environment; the dark version is never restored from a previous visit.
+
+### Clear glass end (a variant of the gradient)
+
+*Gradient glass → Clear glass end* (or *Rich gradient → clear glass (dark end)* as a 0–1 dial, or `?glass=clear`) reorders healthier's gradient into one long, even fade (straight ease, smooth Bezier blend of the stops) that runs deep tone (the palette's band2) → colour (band1) → a light tone (the base pulled toward the colour, *clear glass · light tone*, never white) → clear, see-through glass. The colour fades out over the far end of the shader's own dark-end weight (`darkMask`), the studio reflections and rim stay, and the glass gets a little thicker toward the rim. The glass floor mirrors the clear part as clear. Works on the light and dark versions, for orbs and Rich gradient cone guys.
+
 ### The cast
 
 #### Cone guys
@@ -218,3 +247,24 @@ new GLTFLoader().load('cone-star-orange.glb', (gltf) => {
 ## Credits
 
 Concept and art direction by Will. Inspired by [murmur.living](https://murmur.living). Head geometry ported from the team's healthier d1 page. Built with [three.js](https://threejs.org), [lil-gui](https://lil-gui.georgealways.com), [Next.js](https://nextjs.org).
+
+## Glass marble, saved looks and the Glass panel
+
+- **Saved looks** (top of the Playground controls, or `?look=v1` … `?look=v8`) brings back every gradient-guy iteration:
+  v1 Rich gradient orbs · v2 + glass floor · v3 + lighter floor · v4 Dark gallery · v5 Clear glass, white end ·
+  v5.1 Clear glass, white end + light reaction (`?look=v51`) · v6 Clear glass, deep → light → clear · v7 Clear glass, gradual fade · v8 Glass marble.
+- **Glass marble** (`?glass=marble`, orbs only): the gradient becomes a core inside a clear, glossy shell; the core's colour
+  swirls and thins to clear glass toward its rim. The heads' colour comes from the top in all clear-glass looks unless
+  *head colour from the top* is off (v5–v7 keep their original bottom-up heads).
+- **Glass (gradient guys)** panel: clear glass style, clear amount, light tone, head direction, gloss, glow, and the marble
+  shell shine, rim tint, core size, swirl, ripple and band lean.
+- **v5.1 light reaction** (Glass panel, *v5.1 ·* dials): on the clear side the studio reflection now follows Fresnel (see-through
+  face-on, reflective at the edge), the rim thins and brightens toward the key light and deepens with the guy's colour away
+  from it, light pools inside the far side of the glass, a crisp key highlight + soft sheen, and soft form shading on the colour.
+  Key light angle is a dial. Off (0) in every other look, so they stay as they were.
+- **Flip head gradient / Flip body gradient** (top of the controls, also in the Glass panel): turn either gradient the other way up, in every look.
+- **Clean fade to clear** (on by default): where colour fades to clear, dark tones lift to full brightness with their hue instead of passing through grey/black, and the clear part's studio reflection follows Fresnel. Switch it off to see v5–v8 exactly as first made.
+- **v9 Two tone** (`?look=v9`, Glass panel *v9 ·* dials): each guy fades from its own colour into a second palette colour (pickable per guy; default green→blue, pink→orange, orange→pink, blue→green, beige→pink), ending in its light tone with a little clear at the very end (amount and start are dials).
+- **v9.1 Clean two tone** (`?look=v91`): the v9 colour pairs with no clear and without healthier's mid-gradient chroma deepening and top darkening (built for one hue going light to dark, it muddied two hues), plus the v5.1 light reaction for volume. *v9.1 · lighten the ends* dial.
+- **v10 Chrome pellets** (`?look=v10` or Gradient glass → Chrome pellets): the orbs as polished metal tinted with our palette, reflecting a purpose-built spotlight studio (overhead softbox, black walls, pale floor), on a dark stage with a soft light pool, contact shadow and colour bounce under each guy, plus glint bloom. Dials in *Chrome stage (v10)*. Code: playground/metal-spot.js.
+- **v11 Tri tone** (`?look=v11`): Will's flat three-colour gradients (Aqua → blue, Sunset, Cyan → lime, plus Peach and Ice → violet for the other two guys; pick per guy in the Glass panel), body top → bottom and head the other way up, with the v5.1 glass light reaction on the white glass floor. *v11 · tri tone smoothness* dial.
