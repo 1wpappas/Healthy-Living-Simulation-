@@ -133,7 +133,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { placePhraseLabel } from './composer-label-layout.mjs';
 import { G as RG, G_DEFAULTS as RG_DEFAULTS, GRADIENT_PALETTES, initRichGradient, gradientMaterial, eyeColor, refreshGradientDials, tickRichGradient, setGradientBackground } from './rich-gradient-theme.js';
-import { GF, GF_DEFAULTS, FLOOR_SURFACES, createGlassFloor, syncGlassFloor, markGlass } from './glass-floor.js';
+import { GF, GF_DEFAULTS, FLOOR_SURFACES, DARK_STUDIOS, LIGHT_STUDIO, HEALTHIER_BLOOM, createGlassFloor, syncGlassFloor, markGlass } from './glass-floor.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -632,7 +632,7 @@ function gradientChars() {
   return (gradChars = Object.fromEntries(CONE_KEYS.map(key => { const L = GRADIENT_PALETTES[RG.palette[key]];
     return [key, { ...CONE_CHARS[key], gradient: true, head: L.base, eye: L.band3, P: L.chipColor, S: '#ffffff', cP: new THREE.Color(L.chipColor), cS: new THREE.Color(L.base) }]; })));
 }
-const characterPalette = () => S.cast === 'orbs' ? gradientChars() : P.dark ? DARK_CONE_CHARS : S.theme === 'gradient' ? gradientChars() : CONE_CHARS;   // orbs always wear the healthier palette
+const characterPalette = () => (S.cast === 'orbs' || S.theme === 'gradient') ? gradientChars() : P.dark ? DARK_CONE_CHARS : CONE_CHARS;   // orbs always wear the healthier palette; the gradient also works on the dark version
 // Outlines (per guy, via the stencil buffer). Every guy has its own id: its body writes id*2, its head id*2+1.
 //  body ink: an inverted hull pushed out along the normals, drawn wherever it isn't on this guy's own body or head
 //  head ink: the same for the head, drawn wherever it isn't on this guy's own head (so it crosses other guys too)
@@ -801,7 +801,7 @@ ConeGuy.prototype.dressCone = function () {      // (re)build body + head in the
   this.figure.add(bowl, cone, band, hull);
   const kind = ch.shape, c = softHead(kind); this.headKind = kind;
   const bb = c.geo.boundingBox || (c.geo.computeBoundingBox(), c.geo.boundingBox), sz = bb.getSize(new V3()), s = 1.09 * u / Math.max(sz.x, sz.y) * (kind === 'square' ? 0.84 : 1);
-  const grad = S.theme === 'gradient' && !ch.dark;   // the gradient is a light-scene look; the dark preset keeps its own night palette
+  const grad = S.theme === 'gradient' && !ch.dark;   // (gradient characters are never ch.dark, on either version)
   if (grad) {   // rich gradient: same meshes and stencil ids, healthier's glass material painted across the whole body and the head
     const st = (ref) => ({ stencilWrite: true, stencilRef: ref, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
     const bodyC = new V3(0, 0.062 * u, 0), bodyK = new V3(1 / (0.5 * u), 1 / (0.562 * u), 1 / (0.5 * u));   // bowl bottom (-R) to cone top (.624u) -> unit sphere
@@ -1119,7 +1119,18 @@ const mainR = new THREE.WebGLRenderer({ canvas: mainCanvas, antialias: true, ste
 initRichGradient(mainR);   // the gradient glass builds healthier's studio reflection map with this renderer
 const glassFloor = createGlassFloor(scene);
 // healthier's glass floor goes under the gradient guys (orbs, or cone guys in the Rich gradient look); Plain keeps the flat floor
-const glassOn = () => S.floor === 'glass' && (S.cast === 'orbs' || S.theme === 'gradient') && !nightOn && !P.dark;
+const gradientGuys = () => S.cast === 'orbs' || S.theme === 'gradient';
+const glassOn = () => S.floor === 'glass' && gradientGuys() && !nightOn;
+// Dark version + gradient guys = healthier's dark gallery: its backdrop colour, floor, dimmer lights and soft bloom.
+function applyGradientStudio() {
+  const dark = Boolean(P.dark && !nightOn && gradientGuys()), st = DARK_STUDIOS[GF.studio] || DARK_STUDIOS['Charcoal gallery'];
+  const bg = customBg || (dark ? st.bg : P.bg);
+  mainR.setClearColor(bg); streetR.setClearColor(bg); scene.background.set(bg); groundMat.color.set(customBg || (dark ? st.bg : P.ground)); cGround.set(customBg || (dark ? st.bg : P.ground));
+  setGradientBackground(bg);
+  if (nightOn) return;
+  hemi.intensity = dark ? 2.2 * st.hemi / LIGHT_STUDIO.hemi : 2.2; sun.intensity = dark ? 1.4 * st.key / LIGHT_STUDIO.key : 1.4;   // healthier's dark/light light ratios on the playground's own lights
+  bloomMain.enabled = dark; if (dark) { bloomMain.strength = HEALTHIER_BLOOM.strength * st.bloomScale; bloomMain.radius = HEALTHIER_BLOOM.radius; bloomMain.threshold = st.bloomThreshold; }
+}
 let glassWas = false;
 function prepGlass() {   // per frame: the floor's own contact shadow replaces the round drop shadows while it is on
   const on = glassOn(); glassFloor.visible = on;
@@ -1293,7 +1304,7 @@ function applyPreset(key) {
   sun.visible = !nightOn; bloomMain.enabled = bloomStreet.enabled = nightOn;
   document.querySelector('#guiHost .lil-gui > .title').textContent = 'Living Block ' + P.label;
   COL.bg = customBg || P.bg; COL.grid = customGrid || P.outline; bgCtl && bgCtl.updateDisplay(); gridCtl && gridCtl.updateDisplay();
-  applyCustomColors();
+  applyCustomColors(); applyGradientStudio();
   try { applyWorld(false); } catch (e) {}
   try { !composerSource && !heroMode && localStorage.setItem('lb-preset', key); } catch (e) {}
 }
@@ -1343,7 +1354,7 @@ function setTheme(theme) {
   S.theme = theme === 'gradient' ? 'gradient' : 'cel'; UI.theme = S.theme; themeCtl?.updateDisplay();
   try { !composerSource && !heroMode && localStorage.setItem('lb-theme', S.theme); } catch (e) {}
   agents.forEach(a => { a.ch = characterPalette()[a.ch.key]; a.dressCone(); if (a.rope) a.rope.c = a.ch.cP; if (a.jr) GRID_RESET(a); });   // routes restart so trails pick up the new colours
-  trails = []; stampSpots = [];
+  trails = []; stampSpots = []; applyGradientStudio();
   dispatchEvent(new CustomEvent('lb-theme', { detail: S.theme }));
 }
 UI.theme = S.theme; UI.cast = S.cast;
@@ -1359,7 +1370,9 @@ fGF.add(GF, 'floorReflections', 0, 1.5, 0.02).name('reflections');
 fGF.add(GF, 'floorLight', 0, 1.5, 0.02).name('lamp light on floor');
 fGF.add(GF, 'ambientLight', 0, 1, 0.02).name('ambient fill');
 fGF.add(GF, 'fog', 0, 0.03, 0.001).name('fog');
-fGF.add({ reset() { Object.assign(GF, GF_DEFAULTS); fGF.controllersRecursive().forEach(c => c.updateDisplay()); } }, 'reset').name('reset floor dials');
+fGF.add(GF, 'studio', Object.keys(DARK_STUDIOS)).name('dark studio (dark version)').onChange(applyGradientStudio);
+fGF.add(GF, 'ambientDark', 0, 1, 0.02).name('ambient fill (dark)');
+fGF.add({ reset() { Object.assign(GF, GF_DEFAULTS); fGF.controllersRecursive().forEach(c => c.updateDisplay()); applyGradientStudio(); } }, 'reset').name('reset floor dials');
 const fRG = gui.addFolder('Rich gradient').close();
 const redress = () => agents.forEach(a => a.dressCone());
 fRG.add(RG, 'outline').name('ink outline').onChange(redress);

@@ -21,7 +21,16 @@ const LINEUP = ['beige', 'green', 'pink', 'orange', 'blue'];
 // for its close perspective camera; the playground's far orthographic camera would turn it into a flat white veil.
 // brightness is the one addition: a lift on the bare floor tone (Will found healthier's floor too grey under the iso view);
 // ambient fill uses healthier's top of range for the same reason.
-export const GF = { surface: 'Smoked glass', brightness: 1.2, floorReflections: 1.0, floorLight: 0.55, ambientLight: 1.0, fog: 0 };
+export const GF = { surface: 'Smoked glass', brightness: 1.2, floorReflections: 1.0, floorLight: 0.55, ambientLight: 1.0, fog: 0,
+  studio: 'Charcoal gallery', ambientDark: 0.72 };   // dark: used on the playground's dark version (healthier's own dark backdrops)
+// healthier's dark backdrops (glowing-controls.ts BACKDROP_DEFAULT_COLORS + STUDIO_STYLES in glowing-scene.tsx)
+export const DARK_STUDIOS = {
+  'Charcoal gallery': { bg: '#1b1b21', floorLift: 0.045, key: 0.72, hemi: 0.24, bloomScale: 1.0, bloomThreshold: 0.78 },
+  'Deep midnight': { bg: '#09090d', floorLift: 0.025, key: 0.42, hemi: 0.1, bloomScale: 1.0, bloomThreshold: 0.78 },
+  'Warm slate': { bg: '#241f1d', floorLift: 0.05, key: 0.85, hemi: 0.28, bloomScale: 0.92, bloomThreshold: 0.8 },
+};
+export const LIGHT_STUDIO = { key: 1.35, hemi: 0.68 };   // healthier's Light studio, the reference the playground's own lights stand for
+export const HEALTHIER_BLOOM = { strength: 0.12, radius: 0.42 };
 export const GF_DEFAULTS = { ...GF };
 export const FLOOR_SURFACES = ['Smoked glass', 'Mirror glass', 'Satin matte'];
 
@@ -101,12 +110,14 @@ export function syncGlassFloor(scene) {
     lightColors[i].set(P.lightColor).lerp(warm, wMix * 0.7);
   }
   // healthier's Light studio: a pure white backdrop gets a #f6f7f9 floor; other light colours a 94% floor
-  const white = bg.r > 0.96 && bg.g > 0.96 && bg.b > 0.96;
-  if (white) u.uFloorColor.value.set('#f6f7f9'); else u.uFloorColor.value.copy(bg).multiplyScalar(0.94);
+  // healthier: a dark backdrop gets a floor lifted a little in lightness (per studio)
+  const white = bg.r > 0.96 && bg.g > 0.96 && bg.b > 0.96, lum = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b, light = white || lum > 0.36;
+  if (white) u.uFloorColor.value.set('#f6f7f9'); else if (light) u.uFloorColor.value.copy(bg).multiplyScalar(0.94);
+  else u.uFloorColor.value.copy(bg).offsetHSL(0, 0, (DARK_STUDIOS[GF.studio] || DARK_STUDIOS['Charcoal gallery']).floorLift);
   u.uBackgroundColor.value.copy(bg);
   u.uSurfaceMode.value = floorSurfaceToIndex(GF.surface); u.uIsShelf.value = 0;
-  u.uFogDensity.value = GF.fog; u.uAmbientFill.value = GF.ambientLight; u.uFloorLight.value = GF.floorLight;
-  u.uFloorReflections.value = GF.floorReflections; u.uFloorBright.value = GF.brightness; u.uHasSky.value = 0;
+  u.uFogDensity.value = GF.fog; u.uAmbientFill.value = light ? GF.ambientLight : GF.ambientDark; u.uFloorLight.value = GF.floorLight;
+  u.uFloorReflections.value = GF.floorReflections; u.uFloorBright.value = light ? GF.brightness : 1;   // the lift is for the light floor only u.uHasSky.value = 0;
   u.uPatternMode.value = patternModeToIndex('Rich gradient'); u.uPatternTime.value = patternTime;
   u.uPatternFlow.value = G.breathing ? 1 : 0; u.uFixedTopCap.value = 1;
   u.uGradientEase.value.set(...G.ease);

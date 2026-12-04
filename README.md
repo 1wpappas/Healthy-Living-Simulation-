@@ -116,6 +116,10 @@ Whenever the guys are in the gradient glass (the orbs, or cone guys in Rich grad
 - **Scene composer:** *Look → Floor* on every composition.
 - **Adapter only** ([`playground/glass-floor.js`](playground/glass-floor.js)): the shader is bundled unchanged with the gradient. healthier's floor has slots for 5 Spheros, so the slot count is raised to 24 guys; the floor applies healthier's tone mapping itself; reflections use the guys' eye-level gradient; and with the orthographic world camera every pixel uses the camera's direction for its reflection ray. Cone guys are traced as their two glass parts (body and head) as spheres. Fog is 0 by default because healthier's distance haze turns into a flat veil under the far orthographic camera.
 
+### Dark gallery (gradient guys on the dark version)
+
+On *Version → Hero · Dark explore*, the gradient guys (the orbs, or cone guys in Rich gradient) move into healthier's dark Glowing spheres studio: its *Charcoal gallery* backdrop (#1b1b21), the same glass floor in its dark mode (the floor is the backdrop lifted slightly, and reflections and lamp glow add light to it), healthier's dimmer key and fill lights (as ratios of its Light studio, applied to the playground's own lights) and its soft bloom (strength 0.12, radius 0.42, threshold 0.78). *Glass floor → dark studio* switches between healthier's dark backdrops (Charcoal gallery, Deep midnight, Warm slate), and *ambient fill (dark)* is healthier's ambient dial (0.72). Cel cone guys keep the existing dark version unchanged. Open it straight away with `?cast=orbs&preset=dark`.
+
 ### The cast
 
 #### Cone guys
