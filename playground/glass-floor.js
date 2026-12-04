@@ -92,7 +92,7 @@ function setSlot(i, mesh, seed) {
   peer.spheres[i].set(p.x, p.y, p.z, g.r * sc.x);
   peer.upAxes[i].copy(upT).applyQuaternion(q); peer.rightAxes[i].copy(rightT).applyQuaternion(q);
   const P = LAMP_PALETTES[G.palette[g.key]] || LAMP_PALETTES.green;
-  const C = gradientStops(P);   // same stop order as the guys (clear glass reorders them)
+  const C = gradientStops(P, g.key);   // same stop order as the guys (clear glass reorders them)
   peer.seeds[i] = seed; peer.baseColors[i].set(C.base); peer.band1Colors[i].set(C.band1); peer.band2Colors[i].set(C.band2); peer.band3Colors[i].set(C.band3);
   return P;
 }

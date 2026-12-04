@@ -29,6 +29,9 @@ export const G = {
   eyeLevel: 1,
   clearGlass: 0,                         // 0 = healthier's look (white -> colour -> deep tone); 1 = the far end turns to clear glass
   lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear
+  // 'twoTone' (v9): each guy fades from its own colour into a second palette colour, with a little clear at the very end
+  secondTone: { green: 'blue', red: 'orange', orange: 'pink', blue: 'green', mint: 'pink' },
+  twoToneClear: 0.6, twoToneClearStart: 0.72,
   clearStyle: 'gradual',                 // which clear glass you made: 'whiteEnd' (v5: white -> colour -> deep -> clear), 'reordered' (v6: deep -> colour -> light -> clear), 'gradual' (v7: the same, one long even fade)
   headFromTop: true,
   flipHead: false, flipBody: false,
@@ -92,7 +95,7 @@ export function setGradientBackground(color) { bg.set(color); live.forEach(apply
 
 function applyDials(h) {
   const u = h.uniforms, P = LAMP_PALETTES[G.palette[h.key]] || LAMP_PALETTES.green;
-  h.applyPalette(gradientStops(P));
+  h.applyPalette(gradientStops(P, h.key));
   u.uPatternMode.value = patternModeToIndex('Rich gradient');
   u.uFixedTopCap.value = 1;              // studio default
   const marble = h.marbleCapable && G.marble > 0;
@@ -109,14 +112,14 @@ function applyDials(h) {
   const slot = Math.max(0, LINEUP.indexOf(G.palette[h.key]));
   u.uPatternSeed.value = slot + 1 + (h.isHead ? 0.37 : 0);
   h.material.clearcoat = marble ? 0.001 : Math.max(0.001, G.glassGloss);   // marble: the shell carries the gloss (never 0: the clear-glass fade lives in the clearcoat branch)
-  clearGlass.value = G.marble > 0 ? 1 : G.clearGlass; h.material.transparent = clearOn();
+  clearGlass.value = G.marble > 0 ? 1 : G.clearStyle === 'twoTone' ? G.clearGlass * G.twoToneClear : G.clearGlass; h.material.transparent = clearOn();
   headFlip.value = (clearOn() && G.headFromTop ? -1 : 1) * (G.flipHead ? -1 : 1);
   bodyFlip.value = G.flipBody ? -1 : 1; cleanFadeU.value = G.cleanFade ? 1 : 0;
   lightShade.value.set(G.lightShade, G.rimByLight, G.innerLight, G.highlight); formShadeU.value = G.formShade;
   { const a = G.lightAngle * Math.PI / 180; keyView.value.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0.55).normalize(); }
   h.uTintA.value.set(P.band1); h.uTintB.value.set(P.band2);
   const st = G.marble > 0 ? 'gradual' : G.clearStyle;
-  clearShape.value.set(st === 'reordered' ? 0.3 : 0, st === 'whiteEnd' ? 0 : 1);
+  clearShape.value.set(st === 'reordered' ? 0.3 : st === 'twoTone' ? G.twoToneClearStart : 0, st === 'whiteEnd' ? 0 : 1);
   h.material.envMapIntensity = DEFAULT_LAMP.envIntensity * (0.2 + 0.8 * G.glassGloss);
 }
 // With clear glass on, the stops are reordered so the gradient runs deep tone -> colour -> light tone -> clear
@@ -128,8 +131,13 @@ export function gradientCurve() {
   if (!clearOn() || (G.marble <= 0 && G.clearStyle !== 'gradual')) return [G.ease, [G.stop1, G.stop2, G.midpointBlend, G.chromaRichness]];
   return [[0.33, 0.33, 0.67, 0.67], [0.22, 0.62, 1.0, G.chromaRichness]];
 }
-export function gradientStops(P) {
+export function gradientStops(P, key) {
   if (!clearOn() || (G.marble <= 0 && G.clearStyle === 'whiteEnd')) return P;
+  if (G.marble <= 0 && G.clearStyle === 'twoTone') {   // own deep tone -> own colour -> second colour -> second colour's light tone (-> a little clear)
+    const Q = LAMP_PALETTES[G.secondTone[key]] || P;
+    tone.set(Q.base).lerp(toneB.set(Q.band1), G.lightTone);
+    return { base: P.band2, band1: P.band1, band2: Q.band1, band3: tone.clone() };
+  }
   tone.set(P.base).lerp(toneB.set(P.band1), G.lightTone);
   return { base: P.band2, band1: P.band1, band2: tone.clone(), band3: tone.clone() };
 }
