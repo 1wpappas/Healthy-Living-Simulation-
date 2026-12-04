@@ -27,7 +27,8 @@ export const G = {
   bulbWarmth: DEFAULT_LAMP.bulbWarmth, bandSoftness: DEFAULT_LAMP.bandSoftness, glassGloss: DEFAULT_LAMP.glassGloss,
   breathing: true,
   eyeLevel: 1,
-  clearGlass: 0,                         // 0 = healthier's look (white -> colour -> deep tone); 1 = the deep end turns to clear glass                           // 1 = paint the gradient as healthier's eye-level camera sees it, even from the iso view; 0 = true world up (iso sees mostly the dark crown)
+  clearGlass: 0,                         // 0 = healthier's look (white -> colour -> deep tone); 1 = the far end turns to clear glass
+  lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear                           // 1 = paint the gradient as healthier's eye-level camera sees it, even from the iso view; 0 = true world up (iso sees mostly the dark crown)
   stop1: DEFAULT_GRADIENT_SETTINGS.stop1, stop2: DEFAULT_GRADIENT_SETTINGS.stop2, midpointBlend: DEFAULT_GRADIENT_SETTINGS.midpointBlend,
   chromaRichness: DEFAULT_GRADIENT_SETTINGS.chromaRichness, crownGlow: DEFAULT_GRADIENT_SETTINGS.crownGlow,
   gradientShift: DEFAULT_GRADIENT_SETTINGS.gradientShift, headLift: DEFAULT_GRADIENT_SETTINGS.headLift, tiltSpread: DEFAULT_GRADIENT_SETTINGS.tiltSpread,
@@ -59,7 +60,7 @@ export function setGradientBackground(color) { bg.set(color); live.forEach(apply
 
 function applyDials(h) {
   const u = h.uniforms, P = LAMP_PALETTES[G.palette[h.key]] || LAMP_PALETTES.green;
-  h.applyPalette(P);
+  h.applyPalette(gradientStops(P));
   u.uPatternMode.value = patternModeToIndex('Rich gradient');
   u.uFixedTopCap.value = 1;              // studio default
   u.uPatternFlow.value = G.breathing ? 1 : 0;
@@ -76,6 +77,14 @@ function applyDials(h) {
   h.material.clearcoat = G.glassGloss;
   clearGlass.value = G.clearGlass; h.material.transparent = G.clearGlass > 0;
   h.material.envMapIntensity = DEFAULT_LAMP.envIntensity * (0.2 + 0.8 * G.glassGloss);
+}
+// With clear glass on, the stops are reordered so the gradient runs deep tone -> colour -> light tone -> clear
+// (Will: the white end read as fake). Same palette colours, no new ones: the light tone is the base pulled toward band1.
+const tone = new THREE.Color(), toneB = new THREE.Color();
+export function gradientStops(P) {
+  if (!(G.clearGlass > 0)) return P;
+  tone.set(P.base).lerp(toneB.set(P.band1), G.lightTone);
+  return { base: P.band2, band1: P.band1, band2: tone.clone(), band3: tone.clone() };
 }
 export function refreshGradientDials() { live.forEach(applyDials); }
 export function eyeColor(key) { return (LAMP_PALETTES[G.palette[key]] || LAMP_PALETTES.green).band3; }
@@ -99,7 +108,7 @@ export function gradientMaterial(key, isHead, center, scale, stencil) {
       .replace('vDipWorldNormal = normalize(mat3(modelMatrix) * objectNormal);', 'vDipWorldNormal = normalize(uViewTilt * (mat3(modelMatrix) * objectNormal));');
     // healthier renders with NeutralToneMapping at exposure 1.04; apply it here so nothing else in the scene changes
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nfloat dipClear = 0.0;`)
-      .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * ps.darkMask;')
+      .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * smoothstep(0.3, 1.0, ps.darkMask);   // clear only toward the far end')
       .replace('outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(', 'outgoingLight *= 1.0 - dipClear;\n outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         gl_FragColor.rgb = rgNeutral(gl_FragColor.rgb);

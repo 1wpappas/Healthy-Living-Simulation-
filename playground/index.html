@@ -1387,7 +1387,8 @@ for (const key of CONE_KEYS) fRG.add(RG.palette, key, Object.fromEntries(Object.
  ['gradientShift', -0.5, 0.5, 0.01], ['headLift', -0.5, 0.5, 0.01], ['tiltSpread', 0, 1, 0.02]].forEach(([k, a, b, st]) => fRG.add(RG, k, a, b, st).onChange(refreshGradientDials));
 fRG.add(RG, 'breathing').name('slow drift (breathing)');
 fRG.add(RG, 'eyeLevel', 0, 1, 0.05).name('eye-level gradient');
-fRG.add(RG, 'clearGlass', 0, 1, 0.02).name('clear glass (dark end)').onChange(v => { UI.glass = v > 0 ? 'clear' : 'rich'; glassCtl.updateDisplay(); refreshGradientDials(); });
+fRG.add(RG, 'lightTone', 0, 1, 0.02).name('clear glass · light tone').onChange(refreshGradientDials);
+fRG.add(RG, 'clearGlass', 0, 1, 0.02).name('clear glass (far end)').onChange(v => { UI.glass = v > 0 ? 'clear' : 'rich'; glassCtl.updateDisplay(); refreshGradientDials(); });
 fRG.add({ reset() { const d = structuredClone(RG_DEFAULTS); Object.assign(RG.palette, d.palette); delete d.palette; Object.assign(RG, d); fRG.controllersRecursive().forEach(c => c.updateDisplay()); redress(); } }, 'reset').name('reset gradient dials');
 const fM = gui.addFolder('Rhythm');
 fM.add(S, 'tempo', 0.2, 3, 0.05).name('world tempo');

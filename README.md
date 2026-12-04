@@ -122,7 +122,7 @@ On *Version → Hero · Dark explore*, the gradient guys (the orbs, or cone guys
 
 ### Clear glass end (a variant of the gradient)
 
-*Gradient glass → Clear glass end* (or *Rich gradient → clear glass (dark end)* as a 0–1 dial, or `?glass=clear`) keeps healthier's gradient from white into colour, but where it would deepen into the dark tone the sphere turns to clear, see-through glass. The colour fades out with the shader's own dark-end weight (`darkMask`), the studio reflections and rim stay, and the glass gets a little thicker toward the rim. The glass floor mirrors the clear part as clear. Works on the light and dark versions, for orbs and Rich gradient cone guys.
+*Gradient glass → Clear glass end* (or *Rich gradient → clear glass (dark end)* as a 0–1 dial, or `?glass=clear`) reorders healthier's gradient so it runs deep tone (the palette's band2) → colour (band1) → a light tone (the base pulled toward the colour, *clear glass · light tone*, never white) → clear, see-through glass. The colour fades out over the far end of the shader's own dark-end weight (`darkMask`), the studio reflections and rim stay, and the glass gets a little thicker toward the rim. The glass floor mirrors the clear part as clear. Works on the light and dark versions, for orbs and Rich gradient cone guys.
 
 ### The cast
 

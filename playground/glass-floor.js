@@ -11,7 +11,7 @@
 //   4. With the orthographic world camera, the view ray is the camera's direction rather than from its position.
 import * as THREE from 'three';
 import { createStageSystem, createPeerReflectionState, floorSurfaceToIndex, patternModeToIndex, LAMP_PALETTES } from './vendor/healthier-rich-gradient.js';
-import { G, NEUTRAL_GLSL, gradientState, clearGlassUniform } from './rich-gradient-theme.js';
+import { G, NEUTRAL_GLSL, gradientState, clearGlassUniform, gradientStops } from './rich-gradient-theme.js';
 
 export const MAX_GUYS = 24;
 const N = MAX_GUYS, N2 = MAX_GUYS * 2;
@@ -66,7 +66,7 @@ export function createGlassFloor(scene) {
   swap('uniform vec3 uFloorColor;', 'uniform vec3 uFloorColor;\n    uniform float uFloorBright;\n    uniform float uClearGlass;');
   // clear glass guys: the clear part of a guy reflects as clear (no colour) in the floor too
   swap('float reflWeight = 0.0;', 'float reflWeight = 0.0;\n      float hitClear = 0.0;');
-  swap('reflectedRadiance = rAlbedo * rFilter * ps.trans * ps.bandGrad * rCore * uGlow;', 'reflectedRadiance = rAlbedo * rFilter * ps.trans * ps.bandGrad * rCore * uGlow;\n        hitClear = uClearGlass * ps.darkMask;');
+  swap('reflectedRadiance = rAlbedo * rFilter * ps.trans * ps.bandGrad * rCore * uGlow;', 'reflectedRadiance = rAlbedo * rFilter * ps.trans * ps.bandGrad * rCore * uGlow;\n        hitClear = uClearGlass * smoothstep(0.3, 1.0, ps.darkMask);');
   swap('vec3 darkComposite =', 'reflWeight *= 1.0 - 0.9 * hitClear;\n      vec3 darkComposite =');
   swap('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nvec4 sRGBTransferEOTF(in vec4 value) { return vec4(mix(pow(value.rgb * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), value.rgb * 0.0773993808, vec3(lessThanEqual(value.rgb, vec3(0.04045)))), value.a); }`);
   // healthier's camera is perspective, so it takes the view ray from the camera position. The playground's world
@@ -91,7 +91,8 @@ function setSlot(i, mesh, seed) {
   peer.spheres[i].set(p.x, p.y, p.z, g.r * sc.x);
   peer.upAxes[i].copy(upT).applyQuaternion(q); peer.rightAxes[i].copy(rightT).applyQuaternion(q);
   const P = LAMP_PALETTES[G.palette[g.key]] || LAMP_PALETTES.green;
-  peer.seeds[i] = seed; peer.baseColors[i].set(P.base); peer.band1Colors[i].set(P.band1); peer.band2Colors[i].set(P.band2); peer.band3Colors[i].set(P.band3);
+  const C = gradientStops(P);   // same stop order as the guys (clear glass reorders them)
+  peer.seeds[i] = seed; peer.baseColors[i].set(C.base); peer.band1Colors[i].set(C.band1); peer.band2Colors[i].set(C.band2); peer.band3Colors[i].set(C.band3);
   return P;
 }
 
