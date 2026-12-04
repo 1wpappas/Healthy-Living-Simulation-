@@ -30,7 +30,12 @@ export const G = {
   clearGlass: 0,                         // 0 = healthier's look (white -> colour -> deep tone); 1 = the far end turns to clear glass
   lightTone: 0.4,                        // clear glass order: deep tone -> colour -> light tone (base tinted this far toward the colour, never white) -> clear
   clearStyle: 'gradual',                 // which clear glass you made: 'whiteEnd' (v5: white -> colour -> deep -> clear), 'reordered' (v6: deep -> colour -> light -> clear), 'gradual' (v7: the same, one long even fade)
-  headFromTop: true,                     // clear glass + marble: the head's colour pools at the top and clears toward the bottom (Will)
+  headFromTop: true,
+  // v5.1 light reaction (0 = off, so v5-v8 stay exactly as they were). Will: the clear side had one even ring all round,
+  // which read flat. These make the glass answer a key light instead: the rim thins where it faces the light and
+  // thickens/tints away from it, light pools inside the glass opposite the key (as a real glass ball focuses it),
+  // a sharp key highlight + soft sheen, and soft form shading across the colour.
+  lightShade: 0, lightAngle: 128, rimByLight: 0.8, innerLight: 0.7, highlight: 0.9, formShade: 0.45,                     // clear glass + marble: the head's colour pools at the top and clears toward the bottom (Will)
   marble: 0,                             // 1 = glass marble (orbs): a clear glass shell around a swirled colour core that fades to clear
   marbleSwirl: 2.4, marbleRipple: 3, marbleTilt: 0.8,   // how hard the core's colour bands twist, ripple and lean
   marbleCore: 0.86,                      // core radius inside the shell
@@ -49,6 +54,8 @@ export const clearGlassUniform = clearGlass;
 const clearShape = { value: new THREE.Vector2(0, 1) };   // x: where the fade to clear starts along healthier's dark-end weight; y: 1 = eased, 0 = straight
 export const clearShapeUniform = clearShape;
 export const clearFadeGLSL = (dm) => `(uClearShape.y > 0.5 ? smoothstep(uClearShape.x, 1.0, ${dm}) : ${dm})`;
+const lightShade = { value: new THREE.Vector4() }, keyView = { value: new THREE.Vector3() };   // (amount, rim, inner, highlight) + key light in view space
+const formShadeU = { value: 0 };
 const headFlip = { value: 1 };            // -1 turns the head's gradient upside down (colour from the top)
 export const headFlipUniform = headFlip;
 export const clearOn = () => G.clearGlass > 0 || G.marble > 0;
@@ -98,6 +105,9 @@ function applyDials(h) {
   h.material.clearcoat = marble ? 0.001 : Math.max(0.001, G.glassGloss);   // marble: the shell carries the gloss (never 0: the clear-glass fade lives in the clearcoat branch)
   clearGlass.value = G.marble > 0 ? 1 : G.clearGlass; h.material.transparent = clearOn();
   headFlip.value = clearOn() && G.headFromTop ? -1 : 1;
+  lightShade.value.set(G.lightShade, G.rimByLight, G.innerLight, G.highlight); formShadeU.value = G.formShade;
+  { const a = G.lightAngle * Math.PI / 180; keyView.value.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0.55).normalize(); }
+  h.uTintA.value.set(P.band1); h.uTintB.value.set(P.band2);
   const st = G.marble > 0 ? 'gradual' : G.clearStyle;
   clearShape.value.set(st === 'reordered' ? 0.3 : 0, st === 'whiteEnd' ? 0 : 1);
   h.material.envMapIntensity = DEFAULT_LAMP.envIntensity * (0.2 + 0.8 * G.glassGloss);
@@ -125,7 +135,9 @@ export function gradientMaterial(key, isHead, center, scale, stencil, opts = {})
   if (!peerState) peerState = createPeerReflectionState();
   const h = createDippingMaterial(LAMP_PALETTES[G.palette[key]] || LAMP_PALETTES.green, envMap(), peerState, 99, { isHead });
   h.key = key; h.isHead = isHead; h.marbleCapable = Boolean(opts.marble); h.uMarble = { value: 0 };
-  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uMarble: h.uMarble };
+  h.uTintA = { value: new THREE.Color() }; h.uTintB = { value: new THREE.Color() };
+  const m = h.material, uDip = { uDipCenter: { value: center.clone() }, uDipScale: { value: scale.clone() }, uViewTilt: viewTilt, uClearGlass: clearGlass, uClearShape: clearShape, uHeadFlip: headFlip, uMarble: h.uMarble,
+    uLightShade: lightShade, uKeyView: keyView, uFormShade: formShadeU, uTintA: h.uTintA, uTintB: h.uTintB };
   // Clear glass: the colour (pattern + diffuse) fades out with healthier's own 'dark end' weight (ps.darkMask) while the
   // glass reflections stay, and the surface turns see-through there. Premultiplied blend: out = rgb + behind * (1 - a).
   Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
@@ -137,13 +149,41 @@ export function gradientMaterial(key, isHead, center, scale, stencil, opts = {})
       .replace('vDipLocalPos = position;', 'vDipLocalPos = uViewTilt * ((position - uDipCenter) * uDipScale);')
       .replace('vDipWorldNormal = normalize(mat3(modelMatrix) * objectNormal);', 'vDipWorldNormal = normalize(uViewTilt * (mat3(modelMatrix) * objectNormal));');
     // healthier renders with NeutralToneMapping at exposure 1.04; apply it here so nothing else in the scene changes
-    sh.fragmentShader = patchHeadFlip(sh.fragmentShader).replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nuniform vec2 uClearShape;\nuniform float uMarble;\nfloat dipClear = 0.0;`)
+    sh.fragmentShader = patchHeadFlip(sh.fragmentShader).replace('#include <common>', `#include <common>\n${NEUTRAL_GLSL}\nuniform float uClearGlass;\nuniform vec2 uClearShape;\nuniform float uMarble;\nuniform vec4 uLightShade;\nuniform vec3 uKeyView;\nuniform float uFormShade;\nuniform vec3 uTintA;\nuniform vec3 uTintB;\nfloat dipClear = 0.0;`)
       .replace('totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;', 'totalEmissiveRadiance = coreRadiance + rimGlass * uGlow;\n          dipClear = uClearGlass * ' + clearFadeGLSL('ps.darkMask') + ';')
       .replace('outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(', 'outgoingLight *= 1.0 - dipClear;\n outgoingLight = outgoingLight * ( 1.0 - material.clearcoat * Fcc * mix(')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         gl_FragColor.rgb = rgNeutral(gl_FragColor.rgb);
         { float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);   // glass thickens toward the rim
           gl_FragColor.a = 1.0 - dipClear * (0.94 - 0.6 * edge);
+          if (uLightShade.x > 0.0) {   // v5.1 light reaction
+            // the world camera is orthographic: every pixel looks straight down -z (vViewPosition is not the view ray there)
+            vec3 n = normalize(normal), v = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(vViewPosition), L = normalize(uKeyView);
+            float ndv = clamp(dot(n, v), 0.0, 1.0), lit = dot(n, L) * 0.5 + 0.5, k = uLightShade.x;
+            edge = pow(1.0 - ndv, 3.0);
+            vec2 nd = length(n.xy) > 1e-4 ? normalize(n.xy) : vec2(0.0), ld = normalize(L.xy);
+            float away = dot(nd, -ld) * 0.5 + 0.5;                       // 1 on the side of the disc facing away from the key
+            // 0. see-through middle: the flat grey wash on the clear side was the studio reflection at full strength
+            //    everywhere; real glass reflects little face-on and a lot at grazing angles (Fresnel)
+            gl_FragColor.rgb *= mix(1.0, 0.12 + 0.88 * pow(1.0 - ndv, 1.6), dipClear * k);
+            // 1. the rim: not one even ring. Thin and bright toward the light, thicker and colour-tinted away from it.
+            float rimA = dipClear * 0.6 * edge * mix(1.0, mix(0.25, 1.35, away), uLightShade.y * k);
+            vec3 tint = mix(uTintA, uTintB, 0.45);
+            gl_FragColor.rgb += dipClear * k * uLightShade.y * edge * (mix(vec3(0.0), tint * 0.22, away) + vec3(0.1) * (1.0 - away));   // lit side: a thin bright edge; far side: a deeper, colour-tinted edge
+            gl_FragColor.a = mix(gl_FragColor.a, 1.0 - dipClear * 0.94 + rimA, k);
+            // 2. inner light: a glass ball focuses the key into a soft glow on the inside of its far side
+            float band = smoothstep(0.08, 0.45, 1.0 - ndv) * (1.0 - smoothstep(0.7, 0.98, 1.0 - ndv));
+            float pool = band * pow(away, 3.0) * uLightShade.z * k;
+            vec3 poolCol = mix(vec3(1.0), tint, 0.55) * pool * mix(0.55, 1.0, dipClear);
+            gl_FragColor.rgb += poolCol; gl_FragColor.a += pool * 0.18 * dipClear;
+            // 3. form shading across the colour: a soft terminator so the coloured side has volume
+            gl_FragColor.rgb *= mix(1.0, mix(0.7, 1.06, smoothstep(0.0, 1.0, lit)), uFormShade * k * (1.0 - dipClear));
+            // 4. highlights: a crisp key highlight and a broad soft sheen
+            vec3 hv = normalize(L + v);
+            float nh = max(dot(n, hv), 0.0), spec = pow(nh, 1400.0) * 1.1 + pow(nh, 60.0) * 0.07;
+            spec *= uLightShade.w * k;
+            gl_FragColor.rgb += vec3(spec); gl_FragColor.a = clamp(gl_FragColor.a + spec * dipClear, 0.0, 1.0);
+          }
           // marble core: no hard silhouette, the colour thins out toward its rim like a cloud inside glass (premultiplied)
           gl_FragColor *= mix(1.0, smoothstep(0.02, 0.62, 1.0 - pow(edge, 0.3333)), uMarble); }`);
   };

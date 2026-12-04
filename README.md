@@ -252,9 +252,13 @@ Concept and art direction by Will. Inspired by [murmur.living](https://murmur.li
 
 - **Saved looks** (top of the Playground controls, or `?look=v1` … `?look=v8`) brings back every gradient-guy iteration:
   v1 Rich gradient orbs · v2 + glass floor · v3 + lighter floor · v4 Dark gallery · v5 Clear glass, white end ·
-  v6 Clear glass, deep → light → clear · v7 Clear glass, gradual fade · v8 Glass marble.
+  v5.1 Clear glass, white end + light reaction (`?look=v51`) · v6 Clear glass, deep → light → clear · v7 Clear glass, gradual fade · v8 Glass marble.
 - **Glass marble** (`?glass=marble`, orbs only): the gradient becomes a core inside a clear, glossy shell; the core's colour
   swirls and thins to clear glass toward its rim. The heads' colour comes from the top in all clear-glass looks unless
   *head colour from the top* is off (v5–v7 keep their original bottom-up heads).
 - **Glass (gradient guys)** panel: clear glass style, clear amount, light tone, head direction, gloss, glow, and the marble
   shell shine, rim tint, core size, swirl, ripple and band lean.
+- **v5.1 light reaction** (Glass panel, *v5.1 ·* dials): on the clear side the studio reflection now follows Fresnel (see-through
+  face-on, reflective at the edge), the rim thins and brightens toward the key light and deepens with the guy's colour away
+  from it, light pools inside the far side of the glass, a crisp key highlight + soft sheen, and soft form shading on the colour.
+  Key light angle is a dial. Off (0) in every other look, so they stay as they were.

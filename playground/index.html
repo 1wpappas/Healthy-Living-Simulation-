@@ -1376,6 +1376,7 @@ const LOOKS = {
   v3: { label: 'v3 · + lighter glass floor', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'rich' },
   v4: { label: 'v4 · Dark gallery', floor: 'glass', brightness: 1.2, preset: 'dark', glass: 'rich' },
   v5: { label: 'v5 · Clear glass, white end', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'whiteEnd', headFromTop: false },
+  v51: { label: 'v5.1 · Clear glass, white end + light reaction', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'whiteEnd', headFromTop: false, lightShade: 1 },
   v6: { label: 'v6 · Clear glass, deep > light > clear', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'reordered', headFromTop: false },
   v7: { label: 'v7 · Clear glass, gradual fade', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'clear', clearStyle: 'gradual', headFromTop: false },
   v8: { label: 'v8 · Glass marble, head colour from top', floor: 'glass', brightness: 1.2, preset: 'sketch', glass: 'marble', clearStyle: 'gradual', headFromTop: true },
@@ -1385,6 +1386,7 @@ function applyLook(id) {
   GF.brightness = L.brightness ?? GF_DEFAULTS.brightness;
   RG.clearGlass = L.glass === 'rich' ? 0 : 1; RG.marble = L.glass === 'marble' ? 1 : 0;
   if (L.clearStyle) RG.clearStyle = L.clearStyle; RG.headFromTop = L.headFromTop ?? RG_DEFAULTS.headFromTop;
+  RG.lightShade = L.lightShade ?? 0;
   setFloor(L.floor); S.cast = 'orbs'; UI.cast = S.cast;
   if (UI.version !== L.preset) { UI.version = L.preset; applyPreset(L.preset); }
   setTheme('gradient'); syncGlassUI(); refreshGradientDials();
@@ -1425,13 +1427,19 @@ fGL.add(RG, 'lightTone', 0, 1, 0.02).name('light tone (toward colour)').onChange
 fGL.add(RG, 'headFromTop').name('head colour from the top').onChange(refreshGradientDials);
 fGL.add(RG, 'glassGloss', 0, 1, 0.02).name('surface gloss').onChange(refreshGradientDials);
 fGL.add(RG, 'glow', 0.35, 1.9, 0.02).name('inner glow').onChange(refreshGradientDials);
+fGL.add(RG, 'lightShade', 0, 1, 0.02).name('v5.1 · light reaction').onChange(refreshGradientDials);
+fGL.add(RG, 'lightAngle', 0, 360, 1).name('v5.1 · key light angle').onChange(refreshGradientDials);
+fGL.add(RG, 'rimByLight', 0, 1.5, 0.02).name('v5.1 · rim follows light').onChange(refreshGradientDials);
+fGL.add(RG, 'innerLight', 0, 1.5, 0.02).name('v5.1 · inner light pool').onChange(refreshGradientDials);
+fGL.add(RG, 'highlight', 0, 2, 0.02).name('v5.1 · highlight').onChange(refreshGradientDials);
+fGL.add(RG, 'formShade', 0, 1, 0.02).name('v5.1 · shading on colour').onChange(refreshGradientDials);
 fGL.add(RG, 'marbleShine', 0, 1.5, 0.02).name('marble · shell shine').onChange(refreshGradientDials);
 fGL.add(RG, 'marbleHaze', 0, 1.5, 0.02).name('marble · shell rim tint').onChange(refreshGradientDials);
 fGL.add(RG, 'marbleCore', 0.6, 1, 0.01).name('marble · core size').onChange(redress);
 fGL.add(RG, 'marbleSwirl', 0, 4, 0.05).name('marble · swirl').onChange(refreshGradientDials);
 fGL.add(RG, 'marbleRipple', 0, 6, 0.1).name('marble · ripple').onChange(refreshGradientDials);
 fGL.add(RG, 'marbleTilt', 0, 1.2, 0.02).name('marble · band lean').onChange(refreshGradientDials);
-fGL.add({ reset() { ['clearStyle', 'lightTone', 'headFromTop', 'glassGloss', 'glow', 'marbleShine', 'marbleHaze', 'marbleCore', 'marbleSwirl', 'marbleRipple', 'marbleTilt'].forEach(k => RG[k] = RG_DEFAULTS[k]); syncGlassUI(); redress(); } }, 'reset').name('reset glass dials');
+fGL.add({ reset() { ['clearStyle', 'lightTone', 'headFromTop', 'lightShade', 'lightAngle', 'rimByLight', 'innerLight', 'highlight', 'formShade', 'glassGloss', 'glow', 'marbleShine', 'marbleHaze', 'marbleCore', 'marbleSwirl', 'marbleRipple', 'marbleTilt'].forEach(k => RG[k] = RG_DEFAULTS[k]); syncGlassUI(); redress(); } }, 'reset').name('reset glass dials');
 const fM = gui.addFolder('Rhythm');
 fM.add(S, 'tempo', 0.2, 3, 0.05).name('world tempo');
 const fT = gui.addFolder('Trails + phrases');
@@ -1527,7 +1535,7 @@ function applyScreen() {
 }
 applyScreen();
 UI.version = startPreset; versionCtl.updateDisplay(); applyPreset(startPreset);
-{ const look = new URLSearchParams(location.search).get('look'); if (Object.hasOwn(LOOKS, look)) applyLook(look); }   // ?look=v1..v8: open a saved look
+{ const look = new URLSearchParams(location.search).get('look'); if (Object.hasOwn(LOOKS, look)) applyLook(look); }   // ?look=v1..v8 (v5.1 = v51): open a saved look
 
 // Hero keeps an isometric footprint reserved throughout the camera scrub, so
 // returning to the headline never finds characters or existing routes inside it.
